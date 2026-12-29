@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -73,13 +74,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.human_approvers, ["Reviewer <reviewer@example.com>"])
 
     def test_registry_overrides_workspace(self) -> None:
-        raw = config_mod.default_config("demo")
-        raw["workspace"]["code_root"] = "../code"
-        cfg = validate(raw)
-        pr = Path("C:/plans/demo")
-        ws = config_mod.resolve_workspace(cfg, pr, {"code_root": "D:/code", "worktree_base": "D:/wt"})
-        self.assertEqual(ws.code_root, Path("D:/code").resolve())
-        self.assertEqual(ws.worktree_base, Path("D:/wt").resolve())
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            raw = config_mod.default_config("demo")
+            raw["workspace"]["code_root"] = "../code"
+            cfg = validate(raw)
+            pr = base / "plans/demo"
+            code = base / "code"
+            worktrees = base / "wt"
+            ws = config_mod.resolve_workspace(
+                cfg, pr, {"code_root": str(code), "worktree_base": str(worktrees)}
+            )
+            self.assertEqual(ws.code_root, code.resolve())
+            self.assertEqual(ws.worktree_base, worktrees.resolve())
 
     def test_integrate_default_for_multigit(self) -> None:
         raw = config_mod.default_config("demo")

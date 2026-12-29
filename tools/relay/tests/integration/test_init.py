@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,27 @@ from support import RELAY_PY, write_text  # noqa: E402
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "relaylib" / "templates"
 POINTER = "If the current directory has no AGENTS.md"
+
+
+def _runnable_openspec() -> str | None:
+    binary = shutil.which("openspec")
+    if not binary:
+        return None
+    try:
+        result = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return binary if result.returncode == 0 else None
+
+
+OPENSPEC_BIN = _runnable_openspec()
 
 
 class InitTests(unittest.TestCase):
@@ -146,6 +168,50 @@ class InitTests(unittest.TestCase):
         for name in ("architect", "executor", "reviewer", "integrator", "archive", "knowledge"):
             text = (TEMPLATES / "tools/relay/procedures" / f"{name}.md").read_text(encoding="utf-8")
             self.assertLessEqual(len(text.splitlines()), 60, name)
+
+    @unittest.skipUnless(OPENSPEC_BIN, "openspec CLI is not installed or not runnable")
+    def test_openspec_accepts_schema_and_packets(self) -> None:
+        init = self.run_relay("init", "--project", "demo")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        env = self.env()
+        env["OPENSPEC_TELEMETRY"] = "0"
+        binary = OPENSPEC_BIN or "openspec"
+
+        def openspec(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [binary, *args],
+                cwd=str(self.root),
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                timeout=120,
+            )
+
+        which = openspec("schema", "which", "relay")
+        self.assertEqual(which.returncode, 0, which.stderr)
+        self.assertIn("relay", which.stdout)
+        valid = openspec("schema", "validate", "relay")
+        self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+        created = openspec("new", "change", "add-demo", "--schema", "relay")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        instructions = openspec("instructions", "packets", "--change", "add-demo")
+        self.assertEqual(instructions.returncode, 0, instructions.stderr)
+        self.assertIn("packets", instructions.stdout)
+        self.assertNotIn("could not parse", instructions.stdout + instructions.stderr)
+        self.assertTrue((self.root / "openspec/changes/add-demo").is_dir())
+
+    @unittest.skipUnless(OPENSPEC_BIN, "openspec CLI is not installed or not runnable")
+    def test_doctor_finds_openspec_on_windows(self) -> None:
+        init = self.run_relay("init", "--project", "demo")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        result = self.run_relay("doctor", "--json")
+        payload = json.loads(result.stdout)
+        checks = {entry["name"]: entry for entry in payload["checks"]}
+        self.assertEqual(checks["openspec"]["status"], "OK", checks["openspec"]["detail"])
+        self.assertIn("2.5.0", checks["openspec"]["detail"])
+        self.assertEqual(checks["openspec-schema"]["status"], "OK", checks["openspec-schema"]["detail"])
 
     def test_json_output_lists_files(self) -> None:
         result = self.run_relay("init", "--project", "demo", "--json")

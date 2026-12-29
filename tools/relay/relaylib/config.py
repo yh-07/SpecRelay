@@ -53,6 +53,8 @@ DEFAULT_PACKET: dict[str, Any] = {
 
 DEFAULT_HUMAN_GATES = ["H1", "H2", "H3"]
 
+OPENSPEC_VERSION = "2.5.0"
+
 DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     "architect": {
         "tier": "high",
@@ -432,7 +434,7 @@ def default_config(project: str) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "project": project,
-        "openspec_version": "",
+        "openspec_version": OPENSPEC_VERSION,
         "workspace": {
             "vcs": "none",
             "isolation": "inplace",

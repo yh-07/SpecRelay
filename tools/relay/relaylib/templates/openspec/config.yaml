@@ -30,10 +30,10 @@ rules:
     - Human reviews interfaces, concurrency and trade-offs (H3)
     - List rejected alternatives in one line each
   analysis:
-    - End with "GATE: PASS" or "GATE: FAIL" and reasons
-    - On PASS include "HUMAN: H1=APPROVED H2=APPROVED H3=APPROVED by <name> <date>"
+    - 'End with "GATE: PASS" or "GATE: FAIL" and reasons'
+    - 'On PASS include "HUMAN: H1=APPROVED H2=APPROVED H3=APPROVED by <name> <date>"'
   tasks:
-    - One line per packet: "- [ ] T-01 <title>"; nothing else besides section headings
+    - 'One line per packet: "- [ ] T-01 <title>"; nothing else besides section headings'
     - Only `relay merge` ticks a task; never tick by hand
   packets:
     - Self-contained for a low-cost model; <= ~2.5k tokens; <= 5 files in files_allowed
@@ -45,8 +45,8 @@ operations:
     guidance:
       - Run `relay boot --role executor`, then `relay claim`; work only in the printed workdir
       - Read only your packet; never edit planning docs and never tick tasks.md
-      - Ambiguity: `relay block <change>/<T> --note "<question>"` and stop; do not guess
-      - Done: verify green, commit "<change>/<T-id>: <title>", `relay submit <change>/<T-id>`
+      - 'Ambiguity: `relay block <change>/<T> --note "<question>"` and stop; do not guess'
+      - 'Done: verify green, commit "<change>/<T-id>: <title>", `relay submit <change>/<T-id>`'
   archive:
     guidance:
       - Before archive, move reusable VERIFIED facts to docs/knowledge/inbox.md

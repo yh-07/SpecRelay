@@ -32,8 +32,9 @@ def _version_tuple(text: str) -> tuple[int, ...]:
 
 
 def _openspec(checks: list[dict[str, Any]], project: Project, pinned: str) -> None:
+    binary = shutil.which("openspec") or "openspec"
     try:
-        result = run_external(["openspec", "--version"], cwd=project.planning_root, timeout=30)
+        result = run_external([binary, "--version"], cwd=project.planning_root, timeout=30)
     except RelayError as exc:
         _check(checks, "openspec", "FAIL", f"not runnable: {exc.message}")
         _check(checks, "openspec-schema", "FAIL", "openspec CLI is required")
@@ -48,7 +49,7 @@ def _openspec(checks: list[dict[str, Any]], project: Project, pinned: str) -> No
         _check(checks, "openspec", status, f"{version} (pinned {pinned})")
     else:
         _check(checks, "openspec", "OK", f"{version} (no version pinned)")
-    schema = run_external(["openspec", "schema", "which", "relay"], cwd=project.planning_root, timeout=30)
+    schema = run_external([binary, "schema", "which", "relay"], cwd=project.planning_root, timeout=30)
     detail = (schema.stdout or schema.stderr).strip()
     _check(checks, "openspec-schema", "OK" if schema.returncode == 0 else "FAIL", detail or "relay schema not found")
 
