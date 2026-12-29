@@ -1,15 +1,17 @@
 ---
 doc: specrelay-detailed-design
-version: 1.2.0
+version: 1.3.0
 audience: implementing agent (Claude Code / Codex) + human reviewer
 status: ready-for-implementation
 ---
-# SpecRelay — Detailed Design v1.2
+# SpecRelay — Detailed Design v1.3
 
 > 本文档是给本地 agent 实现用的**规范性设计**。关键词 MUST / SHOULD / MAY 按 RFC 2119 理解。
 > 每条需求有 ID（`SR-xxx`），实现与测试须引用这些 ID。
 > 标注：**[VERIFIED]** 已在原型中实测；**[TO-VERIFY]** 需实现时在真实环境确认。
-> 变更：v1.1 新增 §14 跨平台；v1.2 新增 §15 人的审批职责（修订 §3.3），`relay digest`，lint L19–L20。
+> 变更：v1.1 新增 §14 跨平台；v1.2 人的审批规则并入 §3.3/§7/§9（无独立 §15）、`relay digest`、lint L19–L20；
+> v1.3 评审裁决 R-1–R-5（worktree PR、锁 ref、BLOCKED 派生、inplace 串行、L21）、可选 `human_approvers`（S-1）、
+> PR/CR 分支校验（S-2）、none STALE（S-3）、I-12。
 
 ---
 
@@ -108,7 +110,8 @@ status: ready-for-implementation
 - 状态**不存储于单一文件**，由以下来源派生（SR-STATE-2）：
   - DONE ← `tasks.md` 勾选（仅 integrator 通过 `relay merge` 写）
   - CLAIMED/SUBMITTED ← claim 文件（`submitted_at`）
-  - BLOCKED ← 任务分支最新提交信息 `BLOCKED: <q>`，或 claim 文件 `blocked` 字段（无 git 代码根时）
+  - BLOCKED ← 仅在 claim 存在时派生，且只认 `claimed_at` 之后产生的提交中最新一条以 `BLOCKED: <q>` 开头；
+    该窗口内无新提交时取 claim 文件 `blocked` 字段；`release` 彻底清除 claim 状态
 
 ---
 
@@ -264,6 +267,7 @@ budget_tokens: 2500
   "lock": { "backend": "planning-git|lockfile|git-branch", "remote": "origin", "stale_hours": 24 },
   "recent_deltas": 5,
   "human_gates": ["H1", "H2", "H3"],
+  "human_approvers": [],
   "budgets": { "<glob>": 0 },
   "allowed_docs": [ "<glob>" ],
   "packet": { "required_keys": [], "required_sections": [], "max_files_allowed": 5 },
@@ -276,6 +280,8 @@ budget_tokens: 2500
 - 加载校验：未知 key → WARN；缺必需 key / 枚举非法 → 退出码 2。
 - 合法组合：`git`→`worktree|inplace`；`repo-multigit`→`repo-start|copy|inplace`；`none`→`copy|inplace`。
 - `human_gates` 最少保留 `H2`。
+- `human_approvers`（可选）：`"Name <email>"` 列表；设置后 L19 要求 `HUMAN:` 行由列表内审批者提交
+  （`git blame` 作者邮箱匹配），未设置则不做作者校验。
 
 默认预算（tokens）：
 | glob | 上限 |
@@ -363,10 +369,12 @@ class VcsBackend(Protocol):
 |---|---|---|
 | `planning-git` | `git pull --ff-only` → 若 `claims/<k>.json` 已存在则失败 → 写文件 → commit `claim <k>` → `git push`；push 被拒 → `git reset --hard @{u}` 回滚并返回 False | 远端拒绝非快进 push |
 | `lockfile` | `os.open(path, O_CREAT\|O_EXCL\|O_WRONLY)` | 本地文件系统原子创建 |
-| `git-branch` | `git -C CR branch task/<change>/<T>`；失败返回 False | git 拒绝重复分支 |
+| `git-branch` | `git -C CR update-ref refs/relay/locks/<change>/<T> <HEAD-sha> ""`；失败返回 False | `update-ref` 的 create-only（old 值为空） |
 - SR-LOCK-4：claim 超过 `stale_hours` 且工作目录无新提交 → STALE；仅 `relay release --force` 回收。
 - SR-LOCK-5：`planning-git` 无网络时报错（退出码 3）并建议 `lockfile`，不得静默降级。
 - SR-LOCK-6：`lockfile` 检测到网络路径（UNC `\\server\share`、或 `/proc/mounts` 中 nfs/cifs/smb 挂载）→ 报错。
+- SR-LOCK-7：`git-branch` 的锁是 `refs/relay/locks/<change>/<T>`；`release` 只删除该 ref，工作分支
+  `task/<c>/<T>` 一律保留；`--delete-branch` 显式删除工作分支。
 
 ### 6.4 VCS 后端（SR-VCS）
 | vcs + isolation | prepare | changed_files | integrate |
@@ -378,6 +386,8 @@ class VcsBackend(Protocol):
 | none + copy/inplace | 对 `files_allowed` 所在目录及其父目录一层生成 SHA-256 快照 | 重新哈希比对：新增/修改/删除 | inplace 无；copy 打印回拷清单 |
 - SR-VCS-6：`changed_files` 返回相对 CR 的 POSIX 路径。
 - SR-VCS-7：`repo-multigit` 在 Windows 上 MUST 报错（退出码 3），提示到 Linux 侧执行。
+- SR-VCS-8：`isolation=inplace`（git 或 none）同一代码根同时只允许一个 CLAIMED 任务；
+  claim 遇到其它 CLAIMED 任务时退出码 1，原因 `inplace isolation: serial only`。
 
 ---
 
@@ -388,6 +398,9 @@ class VcsBackend(Protocol):
 
 ### 7.1 项目定位（SR-PROJ-1）
 顺序：`--project` → 环境变量 `RELAY_PROJECT` → 自 cwd 向上查找 `tools/relay/config.json` → cwd 位于登记表某项目 CR 内 → 失败：列出登记项目，退出码 2，提示 “ask the user”。
+若向上找到的根是链接 worktree（`git rev-parse --git-dir` ≠ `git rev-parse --git-common-dir`），
+PR 解析为 common dir 的父目录（主 worktree）；登记表有 `planning_root` 时优先。
+所有规划仓库 git 操作使用 `git -C <PR>`；claim/merge/锁写入前校验 PR 位于其主分支，否则退出码 2。
 
 ### 7.2 `relay register <name> [--planning-root P] [--code-root C] [--worktree-base W]`
 写入本机登记表；P 默认当前 PR。
@@ -462,8 +475,9 @@ git 类：任务分支 `git commit --allow-empty -m "BLOCKED: <question>"`；同
 | L16 | claim 指向不存在的 change/task | ERROR |
 | L17 | spec/design 中反引号路径在 CR 不存在 | WARN |
 | L18 | 仅大小写不同的同目录文件名、Windows 保留名（CON/NUL/AUX/COM1…）、路径含 `: * ? " < > \|`（扫描 PR 与 packet 中的路径） | ERROR |
-| L19 | change 有 tasks，但 analysis.md 缺 `HUMAN:` 行或 `human_gates` 中任一闸门非 APPROVED | ERROR |
+| L19 | change 有 tasks，但 analysis.md 缺 `HUMAN:` 行或 `human_gates` 中任一闸门非 APPROVED；配置 `human_approvers` 时 HUMAN 行须由列表内审批者提交 | ERROR |
 | L20 | 需求标题后首个非空行不是 `The system SHALL`/`MUST`/`系统必须` 开头的陈述 → ERROR；单条需求场景 > 5 → WARN | ERROR/WARN |
+| L21 | 只有 `relay merge` 可勾选 tasks.md：已勾选任务仍有 claim 文件、或 merge 时 claim 缺 `submitted_at` → ERROR；已勾选任务在规划仓库历史中无 `merge <key>` 提交 → WARN | ERROR/WARN |
 
 ### 7.14 `relay prune`
 删除 `openspec/changes/archive/*/` 下除 `proposal.md` 外的文件与空目录；输出数量。[VERIFIED 原型]
@@ -610,6 +624,7 @@ fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 
 | D-2 digest 显示 MODIFIED 新旧陈述 | 正确 |
 | G-1 缺 HUMAN 行且有 tasks | L19 ERROR |
 | G-2 需求首段非 SHALL 陈述 | L20 ERROR |
+| I-12 在任务 worktree 内运行 claim/board | claims/ 与 tasks.md 读写主 worktree，不写 worktree 副本 |
 | 跨平台 X-1…X-8 | 见 §14.6 |
 
 ### 11.3 验收
