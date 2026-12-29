@@ -96,7 +96,7 @@ class GitVcsTests(VcsTestBase):
 
     def test_inplace_requires_clean_code_root(self) -> None:
         vcs, pr, cr, cfg, ws = self.backend("git", "inplace")
-        self.assertEqual(vcs.prepare("add-x/T-04", packet("src/*.c")), cr)
+        self.assertEqual(vcs.prepare("add-x/T-04", packet("src/*.c")), cr.resolve())
         write_text(cr / "src" / "dirty.c", "dirty\n")
         with self.assertRaises(RelayError) as ctx:
             vcs.prepare("add-x/T-05", packet("src/*.c"))
@@ -109,7 +109,7 @@ class NoneVcsTests(VcsTestBase):
         vcs, pr, cr, cfg, ws = self.backend("none", "inplace")
         key = "add-x/T-01"
         workdir = vcs.prepare(key, packet("src/*.c"))
-        self.assertEqual(workdir, cr)
+        self.assertEqual(workdir, cr.resolve())
         self.assertTrue(snapshot_path(pr, key).is_file())
 
         self.assertEqual(vcs.changed_files(workdir, packet("src/*.c")), [])
