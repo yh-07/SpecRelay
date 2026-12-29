@@ -100,3 +100,10 @@ python -m unittest discover -s tools/relay/tests
 
 Tests use `tempfile`, `RELAY_HOME` and `RELAY_NOW`; they never write this repository or the real
 user home. The OpenSpec integration test is skipped with a reason when the CLI is not installed.
+
+## Verification
+
+Traceability, I-2/X-7 methodology, and the NFR-2 scale benchmark are in
+[`docs/verification.md`](docs/verification.md); the temporary end-to-end run (including boot
+output for every role) is in [`docs/e2e-transcript.md`](docs/e2e-transcript.md). The scale
+benchmark currently fails NFR-2 for `board` and `lint` (see the evidence file).

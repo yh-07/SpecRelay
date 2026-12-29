@@ -1,6 +1,6 @@
 ---
 doc: specrelay-implementation-design
-version: 1.2.0
+version: 1.2.1
 date: 2026-12-29
 status: implemented
 implementation_date: 2026-12-29
@@ -193,10 +193,14 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - T-15 L20：需求标题后首个非空行（首段）必须以 `The system SHALL`/`The system MUST`/
   `系统必须` 开头，否则 ERROR；单需求 `#### Scenario:` > 5 → WARN。
 - T-16 L13/L14 同 v1.0；archive 额外文件 WARN。
-- T-17 L21（R-5）：只有 `relay merge` 可勾选 tasks.md。已勾选任务若仍有 claim 文件，或其 claim
-  在 merge 时没有 `submitted_at` → ERROR；已勾选任务在规划仓库历史中找不到 `merge <key>`
-  提交 → WARN（历史不可用时跳过）。openspec config 的 `operations.apply.guidance` 与 executor
-  procedure 必须写明 “Never tick tasks.md; integrator ticks via relay merge.”
+- T-17 L21（R-5）：只有 `relay merge` 可勾选 tasks.md。实际强制点在 **merge**：
+  `relay merge` 在 integrate 前读取 claim，claim 不存在或 `submitted_at` 为空 → 退出码 1
+  （`<key> is not SUBMITTED`），不会勾选。L21 只检查残留状态：已勾选任务若仍有 claim 文件
+  → ERROR；该 claim 缺 `submitted_at` 时在错误消息中附加说明。merge 成功后 claim 已释放，
+  L21 无法也不应再检查历史 claim 的 `submitted_at`。已勾选任务在规划仓库历史中找不到
+  `merge <key>` 提交 → WARN（历史不可用时跳过）。openspec config 的
+  `operations.apply.guidance` 与 executor procedure 必须写明
+  “Never tick tasks.md; integrator ticks via relay merge.”
 
 ### 4.8 digest（SR-DIGEST）
 
@@ -279,9 +283,9 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - I-2 用本地 bare 远端（`git init --bare` + 文件路径 remote）复现 push 拒绝；pre-receive
   hook 为 `#!/bin/sh`；若无法执行则退化为串行竞态模拟并在测试输出中记录（S-6）。
 - I-8 用临时 `repo` 桩脚本置于 PATH 前部；Windows 上该场景按 SR-VCS-7 断言报错。
-- I-11/X-8 在 OpenSpec 缺失时 skip；M9 已安装 2.5.0 并启用。Linux 侧已在 WSL Ubuntu
-  执行全量测试；WSL 内 OpenSpec shim 无 Node，相关两项按 skip 记录，GitHub CI 安装 Node
-  后会实际执行。
+- I-11/X-8 在 OpenSpec 缺失时 skip；M9 已安装 2.5.0 并启用。**I-11 的本地实机证据仅 Windows
+  11**；WSL 内 OpenSpec shim 无 Node，相关两项按 skip 记录，不计为 PASSED。GitHub CI 的
+  ubuntu 作业是独立证据，见 `docs/verification.md`（11.3）。
 - 所有测试不得写本仓库；通过 `RELAY_HOME`/`RELAY_NOW` 隔离。
 
 ## 7. 风险与缓解
@@ -314,8 +318,9 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 
 - 设计 §11.3 可执行部分：单测/集成全绿；`relay doctor` 在 Windows 0 FAIL（repo 项 N/A）；
   临时小 change 已走完 §9 全流程（含人工闸门与 digest），见 `docs/e2e-transcript.md`。
-- 双平台 CI 配置就绪（`.github/workflows/ci.yml`）；Windows 与 WSL Ubuntu 已本地执行；
-  GitHub Actions 本身因无远端未执行，不记为 PASSED。
+- 双平台 CI 配置就绪（`.github/workflows/ci.yml`）；Windows 与 WSL Ubuntu 已本地执行。
+  GitHub Actions run `52477254984`（commit `3448c51`）的 `ubuntu-latest` 与 `windows-latest`
+  作业均通过（X-8 PASSED）；首轮 run `52471854400` 的 Windows 失败已由路径归一化修复。
 - 无第三方 Python 依赖；`python -m unittest discover -s tools/relay/tests` 绿色。
 - M8 完成后仓库内不再有 `prototype/`，模板源为唯一骨架来源。
 
@@ -326,7 +331,48 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - WSL Ubuntu：146 tests，143 passed，3 skipped（Windows-only `repo` guard；WSL OpenSpec
   shim 无 Node）；`repo-multigit` copy/repo-start 实测通过。
 - `relay init` 产物 lint 0 error/0 warning；OpenSpec schema valid 且 packets 原生。
+- I-11 的本地实机证据仅 Windows 11；WSL 两项 OpenSpec 测试因 shim 无 Node 按 skip 记录。
 - 端到端记录：`docs/e2e-transcript.md`（H1/H2/H3、digest、2 claims、submit、2 merges、
   archive、prune、lint clean、doctor 0 failure）。
 - 实现期间修复：模板 `openspec/config.yaml` YAML 引号、Windows `.cmd` 无法由
   `subprocess` 直接解析导致 doctor 误报、registry 绝对路径测试的跨平台假设。
+- 详细证据（追溯矩阵、I-2 hook、X-7 方法、规模基准）见 `docs/verification.md`。
+- NFR-2 规模基准未通过：100 changes / 1000 packets 下 Windows `board` 中位 30.710 s、
+  `lint` 32.037 s（`boot` 1.166 s、`digest` 0.447 s）；WSL `board` 超过 13 分钟未完成被终止。
+  未在本轮修复（评审要求不加新功能），证据与根因见 `docs/verification.md` E-4。
+
+## 11. v1.2.1 评审补遗
+
+### 11.1 Deviations from design
+
+设计 v1.2 的 §6.1 包结构列出 `vcs/repo_multigit.py` 与 `commands/lint_cmd.py`，且没有
+`session.py`、`common.py`。实现采用表中的名称；设计 v1.3 与后续文档更新已把 §6.1 同步为
+这些名称。除此之外没有行为偏差。
+
+| 实现 | 设计 v1.2 名称 | 职责 | 原因 |
+|---|---|---|---|
+| `vcs/repo.py`（`RepoVcs`） | `vcs/repo_multigit.py` | `repo-multigit` 的 repo-start/copy 后端 | 后端枚举是 `git`/`none`/`repo`，文件名与 `git.py`、`none.py` 对齐，去掉冗余 `_multigit` 后缀；`vcs/__init__.py` 的 `make_vcs` 选择它 |
+| `commands/lint.py` | `commands/lint_cmd.py` | `relay lint` 的 CLI 入口；规则实现仍在 `relaylib/lint.py` | 命令模块统一按子命令命名（`boot.py`、`claim.py`、`merge.py`……），`_cmd` 后缀不一致 |
+| `commands/session.py`（新增） | 无 | boot/claim/merge 共用的 packet 定位、人工闸门判断、binding 查找、boot payload 与渲染 | 避免 boot 与 claim/merge 重复实现同一套解析，也避免命令模块间循环导入 |
+| `commands/common.py`（新增） | 无 | `load_project(args)`：解析 project、加载配置、输出未知 key 警告、解析 workspace | 所有命令共用同一初始化路径，避免各命令复制 project/config 解析 |
+
+### 11.2 Design v1.2 → v1.3 变更摘要
+
+实际 diff：`SpecRelay-Detailed-Design.md` 由 v1.2.0 到 v1.3.0，21 insertions / 6 deletions，
+触及以下章节：
+
+- 文首：版本与变更记录改为 v1.3，列出 R-1–R-5、S-1–S-3、I-12。
+- §2.1 状态机：BLOCKED 仅在 claim 存在时派生，只认 `claimed_at` 之后的最新提交；release 彻底清除状态。
+- §4 配置：新增可选 `human_approvers`（`"Name <email>"`，L19 用 git blame 校验作者）。
+- §6.3 Lock：`git-branch` 从工作分支改为 `refs/relay/locks/<change>/<T>` 的 create-only ref；新增 SR-LOCK-7。
+- §6.4 VCS：新增 SR-VCS-8，inplace 同一代码根串行。
+- §7.1 项目定位：链接 worktree 解析到主 worktree；PR 主分支校验。
+- §7.13 Lint：L19 增加 human_approvers 作者校验；新增 L21（只有 merge 能勾选 tasks.md）。
+- §11.2 测试：新增 I-12（在任务 worktree 内运行 claim/board）。
+
+### 11.3 I-11 证据范围
+
+I-11（真实 OpenSpec：schema 识别、packets 目录生成）的本地实机证据仅来自 **Windows 11 +
+OpenSpec 2.5.0**。WSL Ubuntu 继承的 Windows `openspec` shim 没有 Linux `node`，两项 OpenSpec
+测试按 skip 记录，不计为 PASSED。GitHub Actions 的 ubuntu 作业是独立证据，见
+`docs/verification.md`；不得把 WSL 的 skip 当成 Linux 实机 I-11 通过。

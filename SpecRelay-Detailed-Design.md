@@ -653,7 +653,9 @@ fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 
 > 全量测试通过（Windows 2 skip：真实 `repo` 仅 Linux；WSL 3 skip：Windows-only guard 与
 > WSL 内无法运行的 OpenSpec shim）；Linux 上 `repo-multigit` copy/repo-start 实测通过。
 > 端到端流程（H1/H2/H3、digest、并行 claim、submit、merge、archive、prune、lint）见
-> `docs/e2e-transcript.md`。GitHub Actions 配置已就绪，但本仓库无远端，未在 GitHub 执行。
+> `docs/e2e-transcript.md`。GitHub Actions run `52477254984` 的 ubuntu-latest 与
+> windows-latest 作业均通过。NFR-2 规模基准未通过（`board`/`lint` 超 2 s），证据见
+> `docs/verification.md`。
 
 ---
 
