@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SpecRelay add-on for OpenSpec (stdlib only).
+"""SpecRelay add-on for OpenSpec (stdlib only). PROTOTYPE - see design doc §14 for known
+cross-platform issues (fnmatch case, git -z, console encoding) to fix in the real implementation.
 
 OpenSpec owns: specs (current truth), changes, deltas, archive, artifact workflow.
 This add-on adds only what OpenSpec lacks:
@@ -83,8 +84,7 @@ def gate(ch: Path) -> str:
     p = ch / "analysis.md"
     if not p.exists():
         return "none"
-    t = read(p)
-    return "PASS" if "GATE: PASS" in t else "FAIL"
+    return "PASS" if "GATE: PASS" in read(p) else "FAIL"
 
 
 def next_task(ch: Path):
@@ -99,7 +99,6 @@ def next_task(ch: Path):
     return None
 
 
-# ------------------------------------------------------------------ commands
 def cmd_boot(a):
     role = a.role or "executor"
     rc = CFG["roles"].get(role) or sys.exit(f"relay: unknown role {role}")
