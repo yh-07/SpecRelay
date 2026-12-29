@@ -1,0 +1,54 @@
+# OpenSpec project config — SpecRelay profile
+schema: relay
+
+context: |
+  # Constitution (non-negotiable; edit for your project, keep < 40 lines)
+  - Docs drive code. Change specs/design first, then packets, then code.
+  - proposal.md is for humans (short); specs/design/packets are for agents (precise).
+  - Code is written ONLY by executor agents (low-cost model) from one packet at a time.
+  - Humans own requirements: H1 approves the proposal, H2 the spec delta, H3 the design.
+  - Every requirement title is "### Requirement: R-<AREA>-<NNN> <name>" and its first
+    paragraph is a self-contained "The system SHALL ..." statement.
+  - Tag non-obvious technical facts: [VERIFIED: evidence] / [INFERRED] / [TODO-VERIFY].
+  - No docs outside the SpecRelay map (see AGENTS.md); `relay lint` must pass.
+  - Only `relay merge` ticks tasks.md; executors never tick.
+  - Build: <command>   Test: <command>
+
+rules:
+  proposal:
+    - Human-facing; at most 60 lines; problem, decision, scope/non-goals, impact, risks
+    - Stop for human approval (H1) before writing specs
+  clarify:
+    - Every blocking question must be RESOLVED before specs are written
+    - Do not continue while a blocking question is OPEN
+  specs:
+    - Requirement titles carry R-ids; first paragraph is "The system SHALL ..."
+    - Every requirement has WHEN/THEN scenarios; at most 5 per requirement
+    - Stop for human approval (H2) of the delta; show it with `relay digest --change`
+  design:
+    - Agent-facing detail: files/modules, exact interfaces, ownership, threading, errors, invariants
+    - Human reviews interfaces, concurrency and trade-offs (H3)
+    - List rejected alternatives in one line each
+  analysis:
+    - 'End with "GATE: PASS" or "GATE: FAIL" and reasons'
+    - 'On PASS include "HUMAN: H1=APPROVED H2=APPROVED H3=APPROVED by <name> <date>"'
+  tasks:
+    - 'One line per packet: "- [ ] T-01 <title>"; nothing else besides section headings'
+    - Only `relay merge` ticks a task; never tick by hand
+  packets:
+    - Self-contained for a low-cost model; <= ~2.5k tokens; <= 5 files in files_allowed
+    - Inline needed context; never say "see spec"; acceptance maps to R-ids; verify commands deterministic
+    - Paths are relative to the code root; one packet for every task line
+
+operations:
+  apply:
+    guidance:
+      - Run `relay boot --role executor`, then `relay claim`; work only in the printed workdir
+      - Read only your packet; never edit planning docs and never tick tasks.md
+      - 'Ambiguity: `relay block <change>/<T> --note "<question>"` and stop; do not guess'
+      - 'Done: verify green, commit "<change>/<T-id>: <title>", `relay submit <change>/<T-id>`'
+  archive:
+    guidance:
+      - Before archive, move reusable VERIFIED facts to docs/knowledge/inbox.md
+      - After archive run `relay prune` to keep only proposal.md in archived changes
+      - Run `relay lint` and bump docs/DESIGN.md if the high-level design changed
