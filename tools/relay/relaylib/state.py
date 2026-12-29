@@ -9,6 +9,7 @@ from typing import Any
 
 from . import docs
 from .config import Config
+from .lock.stale import is_stale
 from .util import current_os, run_git
 
 READY = "READY"
@@ -147,7 +148,12 @@ def os_allowed(os_list: list[str], platform: str | None = None) -> bool:
     return (platform or current_os()) in os_list
 
 
-def build_states(pr: Path, cfg: Config, platform: str | None = None) -> list[TaskState]:
+def build_states(
+    pr: Path,
+    cfg: Config,
+    platform: str | None = None,
+    ws: Any | None = None,
+) -> list[TaskState]:
     claims = load_claims(pr)
     platform = platform or current_os()
     states: list[TaskState] = []
@@ -185,8 +191,13 @@ def build_states(pr: Path, cfg: Config, platform: str | None = None) -> list[Tas
                     state.status = SUBMITTED
                 else:
                     reason = blocked_reason(claim)
-                    state.status = BLOCKED if reason else CLAIMED
-                    state.reason = reason
+                    if reason:
+                        state.status = BLOCKED
+                        state.reason = reason
+                    elif ws is not None and is_stale(claim, cfg, ws, packet):
+                        state.status = STALE
+                    else:
+                        state.status = CLAIMED
             elif packet is None:
                 state.reason = "packet missing"
             else:

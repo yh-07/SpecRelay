@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 from .. import docs
+from ..lock import make_backend
 from ..state import load_claims
 from ..util import RelayError, atomic_write, today
 from .common import load_project
@@ -31,26 +32,23 @@ def _append_dropped(pr: Path, line: str) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    project, cfg, _ = load_project(args)
+    project, cfg, ws = load_project(args)
     pr = project.planning_root
     change = args.change
     root = docs.change_dir(pr, change)
     if not root.is_dir():
         raise RelayError(2, f"unknown change '{change}'")
-    claims = [claim for claim in load_claims(pr).values() if claim.change == change]
+    claims = sorted(
+        (claim for claim in load_claims(pr).values() if claim.change == change),
+        key=lambda claim: claim.key,
+    )
     if claims and not args.force:
-        keys = ", ".join(sorted(claim.key for claim in claims))
+        keys = ", ".join(claim.key for claim in claims)
         raise RelayError(1, f"change '{change}' has active claims: {keys}; use --force to drop and release")
     if claims:
-        # Lockfile claims are the lock itself. The other backends are wired to
-        # relaylib.lock when those backends land (M3).
-        if cfg.lock_backend != "lockfile":
-            raise RelayError(
-                3,
-                f"drop --force cannot release '{cfg.lock_backend}' locks yet; run relay release for each claim first",
-            )
+        backend = make_backend(pr, cfg, ws)
         for claim in claims:
-            claim.path.unlink(missing_ok=True)
+            backend.release(claim.key)
     shutil.rmtree(root)
     line = f"- {today()} DROPPED {change}: {args.reason}"
     _append_dropped(pr, line)
