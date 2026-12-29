@@ -86,6 +86,8 @@ def _lock_backend(checks: list[dict[str, Any]], project: Project, cfg: Any, code
 def run(args: argparse.Namespace) -> int:
     project = resolve_project(args.project)
     cfg = project.config()
+    for warning in cfg.warnings:
+        print(f"relay: warning: {warning}", file=sys.stderr)
     ws = project.workspace(cfg)
     checks: list[dict[str, Any]] = []
 

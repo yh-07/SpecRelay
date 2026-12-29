@@ -7,7 +7,7 @@ import sys
 from typing import Sequence
 
 from . import __version__
-from .commands import doctor, register
+from .commands import bump, digest, doctor, drop, lint, prune, register
 from .util import RelayError
 
 
@@ -44,6 +44,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("doctor", parents=[common], help="check the environment")
     p.set_defaults(func=doctor.run)
+
+    p = sub.add_parser("lint", parents=[common], help="check planning documents")
+    p.set_defaults(func=lint.run)
+
+    p = sub.add_parser("digest", parents=[common], help="print a human spec digest")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--cap")
+    group.add_argument("--change")
+    group.add_argument("--all", action="store_true")
+    p.set_defaults(func=digest.run)
+
+    p = sub.add_parser("prune", parents=[common], help="prune archived changes")
+    p.set_defaults(func=prune.run)
+
+    p = sub.add_parser("drop", parents=[common], help="drop a change")
+    p.add_argument("change")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=drop.run)
+
+    p = sub.add_parser("bump", parents=[common], help="bump docs/DESIGN.md")
+    p.add_argument("part", choices=["major", "minor", "patch"])
+    p.add_argument("--note", required=True)
+    p.set_defaults(func=bump.run)
     return parser
 
 

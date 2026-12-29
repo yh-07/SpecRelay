@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .. import config as config_mod
@@ -18,7 +19,9 @@ def run(args: argparse.Namespace) -> int:
         planning_root = find_upward_root(cwd) or (cwd if (cwd / "tools/relay/config.json").is_file() else None)
         if planning_root is None:
             raise RelayError(2, "run `relay register` inside a planning root or pass --planning-root")
-    config_mod.load(planning_root)
+    cfg = config_mod.load(planning_root)
+    for warning in cfg.warnings:
+        print(f"relay: warning: {warning}", file=sys.stderr)
 
     code_root = Path(args.code_root).resolve() if args.code_root else None
     worktree_base = Path(args.worktree_base).resolve() if args.worktree_base else None
