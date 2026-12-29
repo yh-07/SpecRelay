@@ -16,7 +16,9 @@ from .commands import (
     digest,
     doctor,
     drop,
+    kb,
     lint,
+    merge,
     prune,
     register,
     release,
@@ -91,6 +93,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("board", parents=[common], help="show the task board")
     p.set_defaults(func=board.run)
+
+    p = sub.add_parser("merge", parents=[common], help="merge a submitted task")
+    p.add_argument("key")
+    p.set_defaults(func=merge.run)
+
+    p = sub.add_parser("kb", parents=[common], help="knowledge base operations")
+    kb_sub = p.add_subparsers(dest="kb_command", required=True)
+    push = kb_sub.add_parser("push", parents=[common], help="push inbox/cards")
+    push.set_defaults(func=kb.run)
 
     p = sub.add_parser("lint", parents=[common], help="check planning documents")
     p.set_defaults(func=lint.run)
