@@ -1,6 +1,6 @@
 ---
 doc: specrelay-implementation-design
-version: 1.1.1
+version: 1.2.0
 date: 2026-12-29
 status: approved
 source: SpecRelay-Detailed-Design.md (v1.2.0)
@@ -76,6 +76,10 @@ README.md                          # M9
 - G-8 相对路径输出/存储一律 POSIX（XP-a）；内部 `pathlib`，比较前 `as_posix()`。
 - G-9 glob 一律 `fnmatch.fnmatchcase`（XP-b）。
 - G-10 项目定位失败：退出码 2，列出登记项目并附 “ask the user”。
+- G-11（R-1）链接 worktree 中的 PR 解析：向上找到的根若满足
+  `git rev-parse --git-dir` ≠ `git rev-parse --git-common-dir`，则 PR 解析为**主 worktree**
+  （common dir 的父目录），登记表有 `planning_root` 时以其为准。所有规划仓库 git 操作一律
+  `git -C <PR>`；claim/lock/merge 写入前校验 PR 位于其主分支，否则退出码 2 并说明原因。
 
 ### 4.2 配置与登记表
 
@@ -90,6 +94,8 @@ README.md                          # M9
   解析优先级：登记表值 > config 相对路径（以 PR 为基准）> 缺省（CR=PR、worktree_base=PR/../wt）。
 - C-6 未知顶层 key 的 WARN 在每条命令启动时输出到 stderr，不影响退出码。
 - C-7 `vcs=repo-multigit` 且 `integrate` 缺省时按 Q4 取 `gerrit`。
+- C-8（S-7）`relay register` 遇到已存在的项目名 → 退出码 2，除非 `--force`。
+- C-9（S-1）可选 `human_approvers`（"Name <email>" 列表）；缺省不启用额外校验。
 
 ### 4.3 submit / commit 顺序
 
@@ -106,6 +112,8 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - H-4 boot 的 `AWAITING-HUMAN` = 有 specs/design 但 required gates 未全部 APPROVED 的 change 数；
   board 列出这些 change；均不输出正文。
 - H-5 H1/H2/H3 只是文档闸门，relay 不存储额外审批状态（以 analysis.md 为唯一来源）。
+- H-6（S-1）可选 `human_approvers: ["Name <email>"]`。设置时 L19 额外要求 HUMAN 行由列表内
+  的审批者提交（`git blame` 该行作者邮箱匹配）；未设置时行为不变。
 
 ### 4.5 锁
 
@@ -115,16 +123,20 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - L-2 `lockfile`：`os.open(O_CREAT|O_EXCL|O_WRONLY)`；网络路径检测（SR-LOCK-6）：
   Windows UNC（`\\` 前缀）或 POSIX `/proc/mounts` 中路径所在挂载类型为 nfs/cifs/smb →
   退出码 3 并建议 `planning-git`。
-- L-3 `git-branch`：分支 `task/<change>/<T>` 即锁，重复创建即失败；claim 文件仍写入 PR 的
-  `claims/`（信息性）。**裁决**：该后端 `release` 默认删除任务分支（否则锁永不释放），
-  `--delete-branch` 对其为无操作；其他后端 release 保留分支。
+- L-3（R-2，取代旧裁决）`git-branch`：锁是专用 ref，不是工作分支：
+  `git -C <CR> update-ref refs/relay/locks/<change>/<T> <HEAD-sha> ""`（old 为空 = 仅创建，
+  已存在则失败，保证原子）。claim 文件仍写入 PR 的 `claims/`（信息性）。
+  `release` 只删除锁 ref，工作分支 `task/<c>/<T>` 一律保留；`--delete-branch` 对所有后端
+  显式删除工作分支。
 - L-4 STALE：claim 年龄 > `stale_hours` 且 workdir 无晚于 claim 的提交 → STALE；
+  `vcs=none` 时改为比较 `files_allowed` 前缀下文件的最新 mtime 与 `claimed_at`（S-3）；
   仅 `release --force` 可回收。
 - L-5 `release` 无 `--force` 时要求 claim 的 `host` 与本机一致且 `agent` 与当前一致；
   否则退出码 1 并提示 `--force`。
-- L-6 `block`：git 类在任务分支 `git commit --allow-empty -m "BLOCKED: <q>"`；所有后端同时
-  更新 claim `blocked`。BLOCKED 状态仅当任务分支最新提交信息以 `BLOCKED:` 开头
-  （或 claim.blocked 非空且无更新提交）时派生。
+- L-6（R-3）`block`：git 类在任务分支 `git commit --allow-empty -m "BLOCKED: <q>"`；所有后端
+  同时更新 claim `blocked`。BLOCKED 仅在 claim 存在时派生，且只认 `claimed_at` 之后产生的
+  提交（该窗口内最新提交以 `BLOCKED:` 开头）；无更新提交时取 claim.blocked。
+  `release` 彻底清除 claim（删除 claim 文件/锁 ref）；重新 claim 从 `blocked=""` 开始。
 
 ### 4.6 VCS
 
@@ -142,11 +154,17 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
   `git merge --no-ff`，`integrate=gerrit` 只打印 `repo upload` 指令。
 - V-6 `repo-multigit`+`copy`：只拷贝 `projects` 子目录；integrate 打印回拷清单。
 - V-7 `repo-multigit` 在 Windows 必须退出码 3，提示到 Linux 侧执行（SR-VCS-7）。
-- V-8 merge 的“主分支”判定：`git symbolic-ref --short refs/remotes/<remote>/HEAD` 指向的分支；
-  无远端或解析失败时取当前分支。merge 要求 PR 工作区干净且当前位于该分支。
+- V-8（S-2）主分支判定：`git symbolic-ref --short refs/remotes/<remote>/HEAD` 指向的分支；
+  无远端或解析失败时取当前分支。PR 与 CR **分别**判定；merge 要求 PR 与 CR（单 git 时同一仓库）
+  都在各自主分支且工作区干净。
 - V-9 `scope` 忽略 `claims/**`、`snapshots/**`、`config.scope_ignore`；changed_files 已是相对 CR。
+- V-10（R-4）`isolation=inplace`（git 或 none）同一代码根同时只允许一个 CLAIMED 任务：
+  claim 若发现 CR 已有其它 CLAIMED 任务，退出码 1，原因
+  `inplace isolation: serial only`。N-2 的 init 缺省因此改为
+  `vcs=none, isolation=inplace, lock.backend=lockfile`。
+- V-11（S-5）不提供 `reopen` 命令；reviewer FAIL → `relay release`，任务回 READY。
 
-### 4.7 lint（L1–L20）
+### 4.7 lint（L1–L21）
 
 - T-1 L2：`>100%` ERROR、`>85%` WARN；多个 glob 命中时取最严格（最小）上限。
 - T-2 L5：tasks.md 仅允许空行、`#` 开头标题、任务行；任务行正则严格
@@ -170,10 +188,14 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
   - 含 `: " < > |` → ERROR
   - 同目录仅大小写不同的重复名 → ERROR
   - glob 模式中的 `*`/`?` 视为通配符，不做非法字符判定；判定仅作用于字面段。
-- T-14 L19：见 H-2。
+- T-14 L19：见 H-2（含 H-6 的 `human_approvers` 扩展）。
 - T-15 L20：需求标题后首个非空行（首段）必须以 `The system SHALL`/`The system MUST`/
   `系统必须` 开头，否则 ERROR；单需求 `#### Scenario:` > 5 → WARN。
 - T-16 L13/L14 同 v1.0；archive 额外文件 WARN。
+- T-17 L21（R-5）：只有 `relay merge` 可勾选 tasks.md。已勾选任务若仍有 claim 文件，或其 claim
+  在 merge 时没有 `submitted_at` → ERROR；已勾选任务在规划仓库历史中找不到 `merge <key>`
+  提交 → WARN（历史不可用时跳过）。openspec config 的 `operations.apply.guidance` 与 executor
+  procedure 必须写明 “Never tick tasks.md; integrator ticks via relay merge.”
 
 ### 4.8 digest（SR-DIGEST）
 
@@ -190,8 +212,9 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 
 - N-1 init 不覆盖已存在文件，逐项打印 created/skipped；生成 `.gitattributes`
   （`* text=auto eol=lf`、`*.cmd`/`*.ps1` `eol=crlf`）。
-- N-2 init 缺省配置 `vcs=none`、`isolation=inplace`（任何目录可用），并输出编辑提示；
-  生成 roles（architect/executor/reviewer/integrator）、human_gates、默认 budgets/allowed_docs/packet。
+- N-2（R-4 修订）init 缺省配置 `vcs=none`、`isolation=inplace`、`lock.backend=lockfile`
+  （任何目录可用；inplace 串行），并输出编辑提示；生成 roles
+  （architect/executor/reviewer/integrator）、human_gates、默认 budgets/allowed_docs/packet。
 - N-3 入口模板：`relay`（`#!/bin/sh` + `exec python3 ...`）、`relay.cmd`
   （优先 `py -3`，回退 `python`）、`relay.ps1`；写法遵循 XP-5。
 - N-4 `--global-pointer` 追加 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`，默认需 stdin
@@ -209,28 +232,51 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - O-3 `openspec_version` 写入模板 config；doctor 不一致 → FAIL。
 - O-4 真机验证用临时/示例规划仓库，不污染本仓库。
 
+### 4.11 评审裁决索引（v1.2.0，binding）
+
+| ID | 裁决 | 落点 |
+|---|---|---|
+| R-1 | worktree 感知的 PR 解析 + 主分支校验 | G-11 |
+| R-2 | git-branch 用锁 ref，不再用工作分支 | L-3、V-2 |
+| R-3 | BLOCKED 仅认 claim 之后的新提交；release 彻底清 claim | L-6 |
+| R-4 | inplace 串行；init 缺省 lockfile | V-10、N-2 |
+| R-5 | 只有 merge 勾选；L21 | T-17、N-5 |
+| S-1 | 可选 human_approvers | H-6、C-9、T-14 |
+| S-2 | PR/CR 主分支分别判定 | V-8 |
+| S-3 | none 的 STALE 用 mtime | L-4 |
+| S-4 | kb push 分平台 shell | KB 命令实现（M6） |
+| S-5 | 无 reopen；FAIL → release | V-11 |
+| S-6 | I-2 hook 不可执行时串行模拟并记录 | 测试策略 |
+| S-7 | register 重名需 --force | C-8 |
+
 ## 5. 里程碑与验收
 
 | M | 交付 | 验收 |
 |---|---|---|
-| M1 | 骨架、cli(UTF-8)、config+登记表、fm、tokens、paths、util、project、register、doctor | 单测；I-9；X-2 |
-| M2 | docs、state、lint L1–L10/L13–L20、digest、prune、drop、bump | 单测；I-10；D-1/D-2/G-1/G-2 |
-| M3 | lock 三后端 + 网络路径检测 | I-1/I-2/I-3；X-7 |
+| M1 | 骨架、cli(UTF-8)、config+登记表、fm、tokens、paths、util、project（worktree 感知）、register（--force）、doctor | 单测；I-9/I-12；X-2 |
+| M2 | docs、state、lint L1–L10/L13–L21、digest、prune、drop、bump、human_approvers | 单测；I-10；D-1/D-2/G-1/G-2/L21 |
+| M3 | lock 三后端（含锁 ref、网络检测、none STALE） | I-1/I-2/I-3；X-7；R-2/R-3 |
 | M4 | vcs git(worktree/inplace, -z)、none(copy/inplace+快照) | I-4/I-7 |
-| M5 | boot/claim(os)/release/block/scope/submit(平台 verify)/board | I-5；X-5/X-6 |
-| M6 | merge、kb | I-6 |
+| M5 | boot/claim(os、inplace 串行)/release/block/scope/submit(平台 verify)/board | I-5；X-5/X-6；R-4 |
+| M6 | merge（PR/CR 分别校验）、kb（分平台 shell） | I-6 |
 | M7 | repo-multigit、L11/L12 | I-8 |
-| M8 | init 模板（含吸收 prototype 的 AGENTS/docs/openspec 骨架）、入口脚本、.gitattributes、procedures、全局指针；删除 `prototype/` | init 产物 lint 通过 |
+| M8 | init 模板（含吸收 prototype 的 AGENTS/docs/openspec 骨架、L21 措辞）、入口脚本、.gitattributes、procedures、全局指针；删除 `prototype/` | init 产物 lint 通过 |
 | M9 | OpenSpec 安装/验证、Windows 全量验证、CI 双平台配置、README | I-11；X-1…X-8；§11.3 可执行部分 |
 
 每个里程碑结束：全量 `unittest` 通过 + 一次提交（`M<n>: <summary>`）。
 
 ## 6. 测试策略
 
-- 单测覆盖设计 §11.1 全部条目（含 L18/L19/L20、HUMAN 行、digest、paths、fnmatchcase）。
-- 集成 I-1~I-11、D-1/D-2、G-1/G-2、X-1~X-8 用 `tempfile` + 真实 git；并发用
+- 单测覆盖设计 §11.1 全部条目（含 L18/L19/L20/L21、HUMAN 行、digest、paths、fnmatchcase）。
+- 集成 I-1~I-12、D-1/D-2、G-1/G-2、X-1~X-8 用 `tempfile` + 真实 git；并发用
   `multiprocessing`/`subprocess` 同时启动两个 `relay claim`。
-- I-2 用本地 bare 远端（`git init --bare` + 文件路径 remote）复现 push 拒绝。
+- I-12：在任务 worktree 内运行 `claim` 与 `board`，claims/ 与 tasks.md 必须读写主 worktree。
+- R-2：并发 acquire 恰一个成功；release 后可重新 claim 且复用工作分支（V-2）。
+- R-3：BLOCKED → release → 重新 claim → 状态为 CLAIMED 而非 BLOCKED。
+- R-4：inplace 下第二个 claim 退出码 1，原因 `inplace isolation: serial only`。
+- L21：勾选但仍有 claim / 缺 submitted_at 为 ERROR 的正反例。
+- I-2 用本地 bare 远端（`git init --bare` + 文件路径 remote）复现 push 拒绝；pre-receive
+  hook 为 `#!/bin/sh`；若无法执行则退化为串行竞态模拟并在测试输出中记录（S-6）。
 - I-8 用临时 `repo` 桩脚本置于 PATH 前部；Windows 上该场景按 SR-VCS-7 断言报错。
 - I-11/X-8 在 OpenSpec 缺失时 skip；本机 M9 安装后启用。Linux 侧测试依赖 CI 配置，
   本机仅能执行 Windows 侧（风险 §7）。
@@ -248,6 +294,7 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 | Windows 260 路径限制 | worktree 短路径；doctor 检查 core.longpaths |
 | 时间相关测试不稳定 | `RELAY_NOW` 注入 |
 | 用户目录污染 | `RELAY_HOME` 测试钩子；全局指针需显式确认 |
+| 链接 worktree 中的 PR 定位错误 | G-11 主 worktree 解析；I-12 覆盖 |
 
 ## 8. 待决问题状态
 
