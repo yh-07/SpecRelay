@@ -92,6 +92,8 @@ class Linter:
         self.rule_l8()
         self.rule_l9()
         self.rule_l10()
+        self.rule_l11()
+        self.rule_l12()
         self.rule_l13()
         self.rule_l14()
         self.rule_l15()
@@ -280,6 +282,91 @@ class Linter:
 
             for node in sorted(graph):
                 visit(node, [])
+
+    # -- L11 parallel file overlap --------------------------------------
+    def _expand(self, patterns: list[str]) -> tuple[set[str], list[str]]:
+        actual: set[str] = set()
+        unresolved: list[str] = []
+        root = self.ws.code_root
+        for pattern in patterns:
+            matched = False
+            if root.is_dir():
+                try:
+                    for path in root.glob(pattern):
+                        if path.is_file():
+                            try:
+                                actual.add(path.resolve().relative_to(root.resolve()).as_posix())
+                                matched = True
+                            except (OSError, ValueError):
+                                continue
+                except (OSError, ValueError):
+                    pass
+            if not matched:
+                unresolved.append(pattern)
+        return actual, unresolved
+
+    def _patterns_overlap(self, left: list[str], right: list[str]) -> bool:
+        left_actual, left_open = self._expand(left)
+        right_actual, right_open = self._expand(right)
+        if left_actual & right_actual:
+            return True
+        for pattern in left_open:
+            if any(paths.match(name, pattern) for name in right_actual):
+                return True
+        for pattern in right_open:
+            if any(paths.match(name, pattern) for name in left_actual):
+                return True
+        for first in left_open:
+            one = paths.glob_prefix(first)
+            for second in right_open:
+                two = paths.glob_prefix(second)
+                if one == two or one.startswith(two) or two.startswith(one):
+                    return True
+        return False
+
+    def rule_l11(self) -> None:
+        ready: list[tuple[str, docs.Packet]] = []
+        for change in docs.active_changes(self.pr):
+            tasks = docs.read_tasks(self.pr, change)
+            done = {entry.id for entry in tasks if entry.done}
+            for path in docs.packet_paths(self.pr, change):
+                try:
+                    packet = docs.load_packet(path)
+                except fm.FmError:
+                    continue
+                task_id = packet.id or path.stem
+                if task_id in done:
+                    continue
+                if all(dep in done for dep in packet.depends_on):
+                    ready.append((docs.claim_key(change, task_id), packet))
+        for index, (key, first) in enumerate(ready):
+            for other_key, second in ready[index + 1 :]:
+                if self._patterns_overlap(first.files_allowed, second.files_allowed):
+                    self.add(
+                        ERROR,
+                        "L11",
+                        first.path,
+                        f"{key} and {other_key} can be READY together and their files_allowed overlap",
+                    )
+
+    # -- L12 repo-multigit projects --------------------------------------
+    def rule_l12(self) -> None:
+        if self.cfg.vcs != "repo-multigit":
+            return
+        for change in docs.active_changes(self.pr):
+            for path in docs.packet_paths(self.pr, change):
+                try:
+                    packet = docs.load_packet(path)
+                except fm.FmError:
+                    continue
+                projects = [item.strip("/") for item in packet.projects if item.strip("/")]
+                if not projects:
+                    self.add(ERROR, "L12", path, "repo-multigit packet must declare projects")
+                    continue
+                for allowed in packet.files_allowed:
+                    name = paths.to_posix(allowed)
+                    if not any(name == project or name.startswith(project + "/") for project in projects):
+                        self.add(ERROR, "L12", path, f"files_allowed '{allowed}' is outside projects")
 
     # -- L13 knowledge cards ---------------------------------------------
     def rule_l13(self) -> None:

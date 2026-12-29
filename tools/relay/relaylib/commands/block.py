@@ -27,6 +27,9 @@ def run(args) -> int:
         raise RelayError(3, f"claim workdir does not exist: {workdir}")
 
     vcs = make_vcs(pr, cfg, ws)
+    use_key = getattr(vcs, "use_key", None)
+    if callable(use_key):
+        use_key(args.key)
     commit_blocked = getattr(vcs, "commit_blocked", None)
     if callable(commit_blocked):
         commit_blocked(workdir, note)

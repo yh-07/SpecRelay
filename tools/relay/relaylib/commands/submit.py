@@ -39,12 +39,23 @@ def run(args) -> int:
     if violations:
         raise RelayError(1, "scope violations: " + "; ".join(violations))
 
-    if cfg.vcs in ("git", "repo-multigit"):
+    if cfg.vcs == "git":
         message = make_vcs(pr, cfg, ws).last_message(workdir)
         if not message:
             raise RelayError(1, f"no commit found in {workdir}")
         if not message.startswith(args.key + ":"):
             raise RelayError(1, f"latest commit must start with '{args.key}:' (found: {message})")
+    elif cfg.vcs == "repo-multigit":
+        vcs = make_vcs(pr, cfg, ws)
+        messages = vcs.messages(workdir, packet)
+        for project, message in zip(packet.projects, messages):
+            if not message:
+                raise RelayError(1, f"no commit found in project {project}")
+            if not message.startswith(args.key + ":"):
+                raise RelayError(
+                    1,
+                    f"latest commit in {project} must start with '{args.key}:' (found: {message})",
+                )
 
     submitted_at = now_iso()
     lock.update(args.key, submitted_at=submitted_at, agent=agent_name())

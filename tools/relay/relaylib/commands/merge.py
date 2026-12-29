@@ -105,13 +105,16 @@ def run(args) -> int:
         steps.append("scope")
 
         workdir = Path(str(claim.get("workdir") or ""))
+        if cfg.vcs in ("git", "repo-multigit") and not workdir.is_dir():
+            raise RelayError(3, f"claim workdir does not exist: {workdir}")
         if cfg.vcs == "git":
-            if not workdir.is_dir():
-                raise RelayError(3, f"claim workdir does not exist: {workdir}")
             _require_clean(workdir, "task workdir")
             if workdir.resolve() != pr.resolve():
                 _require_git_state(ws.code_root, cfg, "code root")
         vcs = make_vcs(pr, cfg, ws)
+        check_merge = getattr(vcs, "check_merge", None)
+        if callable(check_merge):
+            check_merge(workdir, packet)
         vcs.integrate(args.key, workdir, packet)
         steps.append("integrate")
 

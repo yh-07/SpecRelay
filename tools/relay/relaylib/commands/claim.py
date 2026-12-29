@@ -15,6 +15,8 @@ from .common import load_project
 def _branch_for(key: str, cfg) -> str:
     if cfg.vcs == "git" and cfg.isolation != "inplace":
         return "task/" + key
+    if cfg.vcs == "repo-multigit" and cfg.isolation != "inplace":
+        return "task-" + key.replace("/", "-")
     return ""
 
 

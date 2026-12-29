@@ -203,5 +203,69 @@ class LintTests(unittest.TestCase):
         self.assertEqual(self.rules("L21", WARN), [])
 
 
+    def test_l11_ready_packets_overlap(self) -> None:
+        write_text(
+            docs.tasks_file(self.pr, "add-x"),
+            "## Tasks\n- [ ] T-01 A\n- [ ] T-02 B\n",
+        )
+        write_text(
+            self.change / "packets" / "T-01.md",
+            packet_text("T-01", "A", files=["src/*.c"]),
+        )
+        write_text(
+            self.change / "packets" / "T-02.md",
+            packet_text("T-02", "B", files=["src/a.c"]),
+        )
+        findings = self.rules("L11", ERROR)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("add-x/T-01", findings[0].message)
+        self.assertIn("add-x/T-02", findings[0].message)
+
+    def test_l11_disjoint_packets_are_clean(self) -> None:
+        write_text(
+            docs.tasks_file(self.pr, "add-x"),
+            "## Tasks\n- [ ] T-01 A\n- [ ] T-02 B\n",
+        )
+        write_text(
+            self.change / "packets" / "T-01.md",
+            packet_text("T-01", "A", files=["src/a.c"]),
+        )
+        write_text(
+            self.change / "packets" / "T-02.md",
+            packet_text("T-02", "B", files=["lib/b.c"]),
+        )
+        self.assertEqual(self.rules("L11", ERROR), [])
+
+    def _repo_config(self) -> None:
+        raw = json.loads((self.pr / "tools/relay/config.json").read_text(encoding="utf-8"))
+        raw["workspace"]["vcs"] = "repo-multigit"
+        raw["workspace"]["isolation"] = "repo-start"
+        write_config(self.pr, raw)
+        (self.pr / "claims" / "add-x__T-01.json").unlink(missing_ok=True)
+        text = packet_text("T-02", "B", files=["vendor/b/src/b.c"])
+        text = text.replace("depends_on: []\n", "depends_on: []\nprojects: [vendor/a, vendor/b]\n")
+        write_text(self.change / "packets" / "T-02.md", text)
+
+    def test_l12_missing_projects(self) -> None:
+        self._repo_config()
+        self.assertTrue(any("projects" in item.message for item in self.rules("L12", ERROR)))
+
+    def test_l12_files_outside_projects(self) -> None:
+        self._repo_config()
+        text = packet_text("T-01", "A", files=["vendor/a/src/a.c", "outside/b.c"])
+        text = text.replace("depends_on: []\n", "depends_on: []\nprojects: [vendor/a, vendor/b]\n")
+        write_text(self.change / "packets" / "T-01.md", text)
+        findings = self.rules("L12", ERROR)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("outside/b.c", findings[0].message)
+
+    def test_l12_files_inside_projects(self) -> None:
+        self._repo_config()
+        text = packet_text("T-01", "A", files=["vendor/a/src/a.c"])
+        text = text.replace("depends_on: []\n", "depends_on: []\nprojects: [vendor/a, vendor/b]\n")
+        write_text(self.change / "packets" / "T-01.md", text)
+        self.assertEqual(self.rules("L12", ERROR), [])
+
+
 if __name__ == "__main__":
     unittest.main()
