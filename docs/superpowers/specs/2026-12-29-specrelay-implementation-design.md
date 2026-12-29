@@ -1,6 +1,6 @@
 ---
 doc: specrelay-implementation-design
-version: 1.1.0
+version: 1.1.1
 date: 2026-12-29
 status: approved
 source: SpecRelay-Detailed-Design.md (v1.2.0)
@@ -19,7 +19,9 @@ source: SpecRelay-Detailed-Design.md (v1.2.0)
 （Windows/Linux）、三种锁后端、三种 VCS 后端、全部命令（含 `digest`）、
 人工闸门 H1–H3、init 模板与入口脚本、OpenSpec 真机验证、双平台 CI 配置、README。
 
-非目标：设计 §0.3；不修改 `prototype/`（v1.2 已同步为参考版）。
+非目标：设计 §0.3。
+`prototype/` 仅作为 M1–M7 的临时参照；M8 把它的规划仓库骨架吸收进
+`relaylib/templates/` 后删除，仓库只保留一份实现与模板源。
 
 ## 2. 已确认决策
 
@@ -34,7 +36,7 @@ source: SpecRelay-Detailed-Design.md (v1.2.0)
 | P-7 | repo-multigit 用 PATH 桩脚本测试；Windows 运行时按 SR-VCS-7 报错（退出码 3），真实 `repo` 验证列为 Linux-only 待办 |
 | P-8 | `git init -b main`；设计与规格先提交 main，M1–M9 在 `impl/relay-v1` 分支提交，完成后并入 main |
 | P-9 | 设计“变更说明”提到的 §15 在正文中并入 §3.3/§7/§9，无独立章节；按正文分散条款实现，不另行设计 |
-| P-10 | v1.2 设计文档替代 v1.0；`prototype/` 同步为 v1.2 参考版（trimmed） |
+| P-10 | v1.2 设计文档替代 v1.0；`prototype/` 只保留到 M8：骨架吸收进 `relaylib/templates/` 后删除，避免长期双份 |
 
 ## 3. 交付布局
 
@@ -218,7 +220,7 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 | M5 | boot/claim(os)/release/block/scope/submit(平台 verify)/board | I-5；X-5/X-6 |
 | M6 | merge、kb | I-6 |
 | M7 | repo-multigit、L11/L12 | I-8 |
-| M8 | init 模板、入口脚本、.gitattributes、procedures、全局指针 | init 产物 lint 通过 |
+| M8 | init 模板（含吸收 prototype 的 AGENTS/docs/openspec 骨架）、入口脚本、.gitattributes、procedures、全局指针；删除 `prototype/` | init 产物 lint 通过 |
 | M9 | OpenSpec 安装/验证、Windows 全量验证、CI 双平台配置、README | I-11；X-1…X-8；§11.3 可执行部分 |
 
 每个里程碑结束：全量 `unittest` 通过 + 一次提交（`M<n>: <summary>`）。
@@ -265,3 +267,4 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
   用一个临时小 change 走完 §9 全流程（含人工闸门与 digest）。
 - 双平台 CI 配置就绪（`.github/workflows/ci.yml`），Linux 执行结果待 CI（本机不伪造）。
 - 无第三方 Python 依赖；`python -m unittest discover -s tools/relay/tests` 绿色。
+- M8 完成后仓库内不再有 `prototype/`，模板源为唯一骨架来源。
