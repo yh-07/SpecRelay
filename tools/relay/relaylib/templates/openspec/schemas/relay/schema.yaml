@@ -9,6 +9,7 @@ artifacts:
     template: proposal.md
     instruction: |
       Write for a human reviewer. Short. Explain WHY and WHAT, list non-goals and risks.
+      Stop for H1 human approval before continuing.
     requires: []
 
   - id: clarify
@@ -26,7 +27,8 @@ artifacts:
     template: spec.md
     instruction: |
       Write delta requirements only. Title format "### Requirement: R-<AREA>-<NNN> <name>".
-      Every requirement has WHEN/THEN scenarios.
+      The first paragraph is a self-contained "The system SHALL ..." statement.
+      Every requirement has WHEN/THEN scenarios. Stop for H2 human approval.
     requires: [clarify]
 
   - id: design
@@ -35,6 +37,7 @@ artifacts:
     template: design.md
     instruction: |
       Precise HOW: files, interfaces, data flow, threading, memory ownership, errors, invariants.
+      The human reviews interfaces, concurrency and trade-offs (H3).
     requires: [specs]
 
   - id: analysis
@@ -44,7 +47,7 @@ artifacts:
     instruction: |
       Cross-check proposal/specs/design against the project context (constitution):
       gaps, contradictions, untestable requirements, untagged platform claims.
-      End with GATE: PASS or GATE: FAIL.
+      End with GATE: PASS or GATE: FAIL. On PASS include the HUMAN approvals line.
     requires: [design]
 
   - id: tasks
@@ -53,6 +56,7 @@ artifacts:
     template: tasks.md
     instruction: |
       Only if analysis says GATE: PASS. One line per packet "- [ ] T-01 <title>".
+      Never tick a task; only `relay merge` ticks.
     requires: [analysis]
 
   - id: packets

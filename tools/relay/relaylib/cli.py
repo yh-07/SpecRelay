@@ -16,6 +16,7 @@ from .commands import (
     digest,
     doctor,
     drop,
+    init,
     kb,
     lint,
     merge,
@@ -58,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--worktree-base")
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=register.run)
+
+    p = sub.add_parser("init", parents=[common], help="write the planning skeleton")
+    p.add_argument("--global-pointer", action="store_true", help="append pointers to user-level agent files")
+    p.add_argument("--yes", action="store_true", help="confirm the global pointer non-interactively")
+    p.set_defaults(func=init.run)
 
     p = sub.add_parser("doctor", parents=[common], help="check the environment")
     p.set_defaults(func=doctor.run)

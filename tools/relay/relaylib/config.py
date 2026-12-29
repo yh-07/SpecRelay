@@ -58,6 +58,7 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
         "tier": "high",
         "read": [
             "AGENTS.md",
+            "tools/relay/procedures/architect.md",
             "docs/DESIGN.md",
             "openspec/specs/ (only capabilities touched)",
             "{change}/ (proposal, clarify, design, analysis)",
@@ -73,7 +74,11 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     },
     "executor": {
         "tier": "low",
-        "read": ["AGENTS.md section 'Executor card'", "{packet} (nothing else)"],
+        "read": [
+            "AGENTS.md section 'Executor card'",
+            "tools/relay/procedures/executor.md",
+            "{packet} (nothing else)",
+        ],
         "rules": [
             "Implement exactly the packet; edit only files_allowed; keep Contract exact.",
             "Never tick tasks.md; integrator ticks via relay merge.",
@@ -87,7 +92,12 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     },
     "reviewer": {
         "tier": "high",
-        "read": ["{packet}", "{change}/design.md", "git show <task commit>"],
+        "read": [
+            "tools/relay/procedures/reviewer.md",
+            "{packet}",
+            "{change}/design.md",
+            "git show <task commit>",
+        ],
         "rules": [
             "Default FAIL; pass only with evidence.",
             "Do not edit code; change the packet in the planning repo and relay release <key>.",
@@ -96,7 +106,12 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     },
     "integrator": {
         "tier": "high",
-        "read": ["relay board", "{packet}", "git log --oneline"],
+        "read": [
+            "tools/relay/procedures/integrator.md",
+            "relay board",
+            "{packet}",
+            "git log --oneline",
+        ],
         "rules": [
             "Merge only SUBMITTED tasks; relay merge performs scope + integrate + tick.",
             "Never edit code; stop on any failed merge step.",

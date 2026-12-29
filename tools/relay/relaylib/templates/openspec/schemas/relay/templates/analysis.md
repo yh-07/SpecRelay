@@ -6,3 +6,5 @@
 - Untagged platform claims:
 
 GATE: FAIL
+
+HUMAN: H1=PENDING H2=PENDING H3=PENDING

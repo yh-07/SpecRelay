@@ -3,9 +3,15 @@ id: T-01
 title: <title>
 spec_refs: []
 depends_on: []
-files_allowed:
-files_forbidden:
-verify:
+os: []
+projects: []
+files_allowed: []
+files_forbidden: []
+verify: []
+verify_linux: []
+verify_windows: []
+verify_timeout: 1800
+budget_tokens: 2500
 ---
 # T-01 <title>
 
@@ -21,6 +27,6 @@ verify:
 ## Acceptance
 - [ ] R-<AREA>-<NNN>: <checkable statement>
 ## Verify
-Run every command in `verify`; all must pass.
+Run every command in `verify` plus the current platform's `verify_<os>`; all must pass.
 ## If blocked
-Append " — BLOCKED: <question>" to this task's line in tasks.md and STOP.
+Run `relay block <change>/<T-id> --note "<question>"` and STOP.

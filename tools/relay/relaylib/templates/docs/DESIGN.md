@@ -2,9 +2,9 @@
 doc: design
 audience: human
 version: 0.1.0
-updated: 2026-12-26
+updated: {{DATE}}
 ---
-# <project> — Design (human, high level)
+# {{PROJECT}} — Design (human, high level)
 
 ## Purpose & scope
 ## Architecture
@@ -13,4 +13,4 @@ updated: 2026-12-26
 ## Risks & open questions
 
 ## Recent deltas
-- v0.1.0 (2026-12-26): initial
+- v0.1.0 ({{DATE}}): initial
