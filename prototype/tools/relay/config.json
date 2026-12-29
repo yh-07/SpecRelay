@@ -1,0 +1,55 @@
+{
+  "recent_deltas": 5,
+  "budgets": {
+    "AGENTS.md": 1500,
+    "docs/DESIGN.md": 3000,
+    "docs/DECISIONS.md": 2500,
+    "openspec/specs/*/spec.md": 4000,
+    "openspec/changes/*/proposal.md": 900,
+    "openspec/changes/*/design.md": 5000,
+    "openspec/changes/*/packets/T-*.md": 2500,
+    "docs/knowledge/inbox.md": 1500,
+    "docs/knowledge/cards/*.md": 700
+  },
+  "allowed_docs": [
+    "docs/DESIGN.md", "docs/DECISIONS.md",
+    "docs/knowledge/inbox.md", "docs/knowledge/cards/*.md",
+    "openspec/specs/*/spec.md",
+    "openspec/changes/*/proposal.md", "openspec/changes/*/clarify.md",
+    "openspec/changes/*/design.md", "openspec/changes/*/analysis.md",
+    "openspec/changes/*/tasks.md", "openspec/changes/*/specs/*/spec.md",
+    "openspec/changes/*/packets/T-*.md"
+  ],
+  "packet": {
+    "required_keys": ["id", "title", "spec_refs", "files_allowed", "verify"],
+    "required_sections": ["Goal", "Context", "Contract", "Steps", "Do not", "Acceptance", "Verify", "If blocked"]
+  },
+  "scope_ignore": [],
+  "roles": {
+    "architect": {
+      "tier": "high",
+      "read": ["AGENTS.md", "docs/DESIGN.md", "openspec/specs/ (only capabilities touched)", "{change}/ (proposal, clarify, design, analysis)"],
+      "rules": [
+        "Use OpenSpec flow: /opsx:propose (schema relay) -> fill clarify/specs/design/analysis -> tasks -> packets.",
+        "Resolve BLOCKED task lines by fixing specs/design/packet, then remove the BLOCKED suffix.",
+        "Delete wrong/abandoned design; `relay drop <change> --reason` for whole changes."
+      ],
+      "on_done": ["python tools/relay/relay.py lint", "commit"]
+    },
+    "executor": {
+      "tier": "low",
+      "read": ["AGENTS.md section 'Executor card'", "{packet}  (nothing else)"],
+      "rules": [
+        "Implement exactly the packet; edit only files_allowed; keep Contract exact.",
+        "Ambiguity -> append ' — BLOCKED: <question>' to the task line in tasks.md and STOP."
+      ],
+      "on_done": ["run packet verify commands", "python tools/relay/relay.py scope {key}", "check the box for this task in tasks.md", "git commit -m \"{key}: <title>\""]
+    },
+    "reviewer": {
+      "tier": "high",
+      "read": ["{packet}", "{change}/design.md", "git show <task commit>"],
+      "rules": ["Default FAIL; pass only with evidence.", "Do not edit code; uncheck the task and add the gap to the packet."],
+      "on_done": ["/opsx:verify when all tasks pass"]
+    }
+  }
+}

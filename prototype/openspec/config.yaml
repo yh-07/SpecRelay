@@ -1,0 +1,42 @@
+# OpenSpec project config — SpecRelay profile
+schema: relay
+
+context: |
+  # Constitution (non-negotiable; edit for your project, keep < 40 lines)
+  - Docs drive code. Change specs/design first, then packets, then code.
+  - Two audiences: proposal.md is for humans (short); specs/design/packets are for agents (precise).
+  - Code is written ONLY by executor agents (low-cost model) from one packet at a time.
+  - Every requirement title starts with an id: "### Requirement: R-<AREA>-<NNN> <name>".
+  - Tag non-obvious technical facts: [VERIFIED: evidence] / [INFERRED] / [TODO-VERIFY].
+  - No docs outside the SpecRelay map (see AGENTS.md); `python tools/relay/relay.py lint` must pass.
+  - Build: <command>   Test: <command>
+
+rules:
+  proposal:
+    - Human-facing; at most 60 lines; problem, decision, scope/non-goals, impact, risks
+  clarify:
+    - Every blocking question must be RESOLVED before specs are written
+  specs:
+    - Requirement titles carry R-ids; every requirement has WHEN/THEN scenarios
+    - Include timing, memory and threading constraints where relevant
+  design:
+    - Agent-facing detail: files/modules, exact interfaces, ownership, threading, errors, invariants
+    - List rejected alternatives in one line each
+  analysis:
+    - End with "GATE: PASS" or "GATE: FAIL" and reasons
+  tasks:
+    - One line per packet: "- [ ] T-01 <title>"; nothing else besides section headings
+  packets:
+    - Self-contained for a low-cost model; <= ~2.5k tokens; <= 5 files in files_allowed
+    - Inline needed context; never say "see spec"; acceptance maps to R-ids; verify commands deterministic
+
+operations:
+  apply:
+    guidance:
+      - Executor works on exactly one packet; run `python tools/relay/relay.py boot --role executor` first
+      - On ambiguity append " — BLOCKED: <question>" to the task line and stop; do not guess
+      - Before checking a task box run `python tools/relay/relay.py scope <change>/<T-id>`
+  archive:
+    guidance:
+      - Before archive, move reusable VERIFIED facts to docs/knowledge/inbox.md
+      - After archive run `python tools/relay/relay.py prune` to keep only proposal.md in archived changes
