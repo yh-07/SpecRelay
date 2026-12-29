@@ -60,7 +60,7 @@ Unit rows name the class; integration rows name the exact test function.
 | X-5 | `integration.test_workflow.BootClaimTests.test_os_filter` | PASS | PASS |
 | X-6 | `ScopeSubmitTests.test_submit_runs_only_current_platform_verify` | PASS | PASS |
 | X-7 | `unit.test_lockfile.LockfileTests.test_x7_network_path`, `PathTests.test_network_path` | PASS | PASS |
-| X-8 | GitHub Actions matrix (`ubuntu-latest`, `windows-latest`), run `52477254984` (commit `3448c51`) | PASS | PASS |
+| X-8 | GitHub Actions matrix (`ubuntu-latest`, `windows-latest`), run `52477615192` (commit `632a236`) | PASS | PASS |
 
 Skipped tests, exact reasons:
 
@@ -72,9 +72,9 @@ Skipped tests, exact reasons:
 
 X-8 history: the first GitHub Actions run (`52471854400`) passed ubuntu and failed windows
 on two inplace assertions that compared an 8.3 short temp path (`RUNNER~1`) with a resolved
-path (`runneradmin`). The fix compares `cr.resolve()`; run `52477254984` then passed both
-jobs. The evidence commit after this file does not change test code, and its CI run is the
-final X-8 record if cited in the delivery report.
+path (`runneradmin`). The fix compares `cr.resolve()`; runs `52477254984` and `52477615192`
+then passed both jobs. The latter run includes this evidence pack; the follow-up line edits
+below change documentation only.
 
 ## E-2 I-2: real pre-receive hook or S-6 fallback
 

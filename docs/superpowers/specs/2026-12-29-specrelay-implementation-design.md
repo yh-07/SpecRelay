@@ -319,7 +319,7 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - 设计 §11.3 可执行部分：单测/集成全绿；`relay doctor` 在 Windows 0 FAIL（repo 项 N/A）；
   临时小 change 已走完 §9 全流程（含人工闸门与 digest），见 `docs/e2e-transcript.md`。
 - 双平台 CI 配置就绪（`.github/workflows/ci.yml`）；Windows 与 WSL Ubuntu 已本地执行。
-  GitHub Actions run `52477254984`（commit `3448c51`）的 `ubuntu-latest` 与 `windows-latest`
+  GitHub Actions run `52477615192`（commit `632a236`）的 `ubuntu-latest` 与 `windows-latest`
   作业均通过（X-8 PASSED）；首轮 run `52471854400` 的 Windows 失败已由路径归一化修复。
 - 无第三方 Python 依赖；`python -m unittest discover -s tools/relay/tests` 绿色。
 - M8 完成后仓库内不再有 `prototype/`，模板源为唯一骨架来源。
