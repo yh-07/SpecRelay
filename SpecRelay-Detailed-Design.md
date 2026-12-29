@@ -2,7 +2,8 @@
 doc: specrelay-detailed-design
 version: 1.3.0
 audience: implementing agent (Claude Code / Codex) + human reviewer
-status: ready-for-implementation
+status: implemented
+verified: 2026-12-29 (Windows 11 + WSL Ubuntu, OpenSpec 2.5.0)
 ---
 # SpecRelay — Detailed Design v1.3
 
@@ -49,7 +50,7 @@ status: ready-for-implementation
 |---|---|---|---|---|
 | Python | ≥ 3.10 | relay CLI | MUST | **仅标准库**；禁止引入第三方包（SR-DEP-1） |
 | git | ≥ 2.25（需 `git worktree`） | 规划仓库、锁、单 git 代码根 | MUST | 规划根始终是 git 仓库 |
-| OpenSpec CLI (`@fission-ai/openspec`) | 实现时锁定具体版本，写入 config `openspec_version` | 规格/变更/归档/工作流/自定义 schema | MUST（规划侧） | npm 安装需 Node.js ≥ 22.20.0；也可用独立二进制 [TO-VERIFY 版本] |
+| OpenSpec CLI (`@fission-ai/openspec`) | 锁定 **2.5.0**（`openspec_version` 已写入模板） | 规格/变更/归档/工作流/自定义 schema | MUST（规划侧） | npm 安装需 Node.js ≥ 22.20.0；也可用独立二进制 [TO-VERIFY 版本] |
 | Node.js | ≥ 22.20.0 | 仅当用 npm 安装 OpenSpec | MAY | 独立二进制安装时不需要 |
 | PowerShell 7 (`pwsh`) | ≥ 7.0 | Windows 上执行 packet verify 与入口脚本 | Windows 上 MUST | |
 | Google `repo` 工具 | 任意可用版本 | `vcs=repo-multigit` 时隔离与检查 | MAY | 仅 Linux |
@@ -312,7 +313,7 @@ budget_tokens: 2500
 proposal →(H1)→ clarify → specs(dir) →(H2)→ design →(H3)→ analysis → tasks → packets(dir)
 ```
 artifact 字段：`id, generates, description, template, instruction, requires`。
-**[TO-VERIFY]** `packets/` 目录型产物是否被支持；若否（SR-OS-3）：去掉 `packets` artifact，在 `tasks` 的 instruction 中要求同时创建 `packets/T-xx.md`，一致性由 lint L6 保证。
+**[VERIFIED 2026-12-29]** OpenSpec 2.5.0 原生支持 `packets/` 目录型产物：`openspec schema which relay`、`schema validate relay`、`instructions packets --change <c>` 均通过，instruction 输出 `Write to: .../packets/`。**未启用 SR-OS-3 降级**；lint L6 仍作一致性兜底。
 
 ### 5.3 职责划分（SR-OS-4）
 | 能力 | 负责方 |
@@ -339,11 +340,11 @@ tools/relay/
     ├── state.py             # 任务状态派生（§2.1）
     ├── tokens.py
     ├── paths.py             # POSIX 化、fnmatchcase、Windows 文件名检查
-    ├── lint.py              # L1–L20
+    ├── lint.py              # L1–L21
     ├── lock/{base,planning_git,lockfile,git_branch}.py
-    ├── vcs/{base,git,repo_multigit,none}.py
-    ├── commands/{boot,claim,release,block,scope,submit,board,merge,lint_cmd,digest,
-    │             prune,drop,bump,kb,register,doctor,init}.py
+    ├── vcs/{base,git,repo,none}.py
+    ├── commands/{boot,claim,release,block,scope,submit,board,merge,lint,digest,
+    │             prune,drop,bump,kb,register,doctor,init,session,common}.py
     └── util.py              # 时间、原子写、子进程封装（list 参数、超时）
 ```
 
@@ -604,7 +605,7 @@ reviewer(new ctx): boot --role reviewer → 对照 packet + design 审 diff（�
 ## 11. 测试计划（SR-TEST）
 
 ### 11.1 单元测试
-fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 与首段陈述提取；场景计数；状态派生；bump 截断无空行；lint L1–L20 正反例；依赖成环；files_allowed 交集；路径 POSIX 化与 fnmatchcase；Windows 文件名检查；HUMAN 行解析。
+fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 与首段陈述提取；场景计数；状态派生；bump 截断无空行；lint L1–L21 正反例；依赖成环；files_allowed 交集；路径 POSIX 化与 fnmatchcase；Windows 文件名检查；HUMAN 行解析。
 
 ### 11.2 集成测试（临时目录 + git）
 | 场景 | 断言 |
@@ -637,7 +638,7 @@ fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 
 | M | 内容 | 依赖 | 验收 |
 |---|---|---|---|
 | M1 | 包骨架、cli（UTF-8 输出）、config + 登记表、fm、tokens、paths（POSIX、fnmatchcase）、util（原子写、子进程 list+超时）、project 定位、register、doctor | — | 单元测试；I-9 |
-| M2 | docs 读取、状态派生、lint L1–L10、L13–L20、digest、prune、drop、bump | M1 | 单元测试；I-10；D-1 D-2 G-1 G-2 |
+| M2 | docs 读取、状态派生、lint L1–L10、L13–L21、digest、prune、drop、bump | M1 | 单元测试；I-10；D-1 D-2 G-1 G-2 |
 | M3 | lock 后端 ×3（含网络路径检测） | M1 | I-1 I-2 I-3；X-7 |
 | M4 | vcs：git（worktree/inplace，`-z` 解析）、none（copy/inplace+快照） | M1 | I-4 I-7 |
 | M5 | boot、claim（os 过滤）、release、block、scope、submit（平台 verify）、board | M2 M3 M4 | I-5；X-5 X-6 |
@@ -648,13 +649,19 @@ fm 解析（三种列表、非法语法报错）；tokens；tasks 解析；R-id 
 
 实现约束：每个里程碑独立提交；不引入第三方依赖；公开函数有类型注解；与本设计冲突之处 **停止，在 docs/DECISIONS.md 记录问题后询问**，不得自行改设计。
 
+> **实现状态（2026-12-29）**：M1–M9 全部完成并合入 `main`。Windows 11 与 WSL Ubuntu
+> 全量测试通过（Windows 2 skip：真实 `repo` 仅 Linux；WSL 3 skip：Windows-only guard 与
+> WSL 内无法运行的 OpenSpec shim）；Linux 上 `repo-multigit` copy/repo-start 实测通过。
+> 端到端流程（H1/H2/H3、digest、并行 claim、submit、merge、archive、prune、lint）见
+> `docs/e2e-transcript.md`。GitHub Actions 配置已就绪，但本仓库无远端，未在 GitHub 执行。
+
 ---
 
 ## 13. 待确认事项
 | ID | 问题 | 默认 |
 |---|---|---|
-| Q1 | OpenSpec 锁定版本号 | 实现时最新稳定版 |
-| Q2 | OpenSpec 是否支持 `packets/` 目录型产物 | 若否，启用 SR-OS-3 |
+| Q1 | OpenSpec 锁定版本号 | **已定：2.5.0**（模板与 README 一致） |
+| Q2 | OpenSpec 是否支持 `packets/` 目录型产物 | **已实测：原生支持**，未启用 SR-OS-3 |
 | Q3 | PALK 的导入接口与鉴权 | push_cmd 留空，手动 |
 | Q4 | repo-multigit 合并方式 | gerrit |
 | Q5 | 规划仓库远端位置与权限 | 内部 git 服务器 |

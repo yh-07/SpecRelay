@@ -2,13 +2,14 @@
 doc: specrelay-implementation-design
 version: 1.2.0
 date: 2026-12-29
-status: approved
-source: SpecRelay-Detailed-Design.md (v1.2.0)
+status: implemented
+implementation_date: 2026-12-29
+source: SpecRelay-Detailed-Design.md (v1.3.0)
 ---
 
 # SpecRelay 实现规格（实现设计决策 + 里程碑验收）
 
-本文件是 `SpecRelay-Detailed-Design.md`（v1.2，下称“设计”）的实现层规格。
+本文件是 `SpecRelay-Detailed-Design.md`（v1.3，下称“设计”）的实现层规格。
 设计中的 SR-xxx 需求全部有效；本文件只记录实现决策、已解决的歧义和验收方式。
 二者冲突时以设计为准；本文件明确列出的裁决视为对设计的解释。
 
@@ -45,9 +46,9 @@ tools/relay/
 ├── relay.py                      # 薄壳
 ├── relaylib/{__init__,cli,config,project,fm,docs,state,tokens,paths,lint,util}.py
 ├── relaylib/lock/{base,planning_git,lockfile,git_branch}.py
-├── relaylib/vcs/{base,git,repo_multigit,none}.py
+├── relaylib/vcs/{base,git,repo,none}.py
 ├── relaylib/commands/{init,register,doctor,boot,claim,release,block,scope,submit,
-│                      board,merge,lint_cmd,digest,prune,drop,bump,kb}.py
+│                      board,merge,lint,digest,prune,drop,bump,kb,session,common}.py
 ├── relaylib/templates/           # init 模板源（含 relay/relay.cmd/relay.ps1 与 .gitattributes）
 └── tests/{unit,integration}/
 .github/workflows/ci.yml          # M9 双平台矩阵
@@ -278,16 +279,17 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - I-2 用本地 bare 远端（`git init --bare` + 文件路径 remote）复现 push 拒绝；pre-receive
   hook 为 `#!/bin/sh`；若无法执行则退化为串行竞态模拟并在测试输出中记录（S-6）。
 - I-8 用临时 `repo` 桩脚本置于 PATH 前部；Windows 上该场景按 SR-VCS-7 断言报错。
-- I-11/X-8 在 OpenSpec 缺失时 skip；本机 M9 安装后启用。Linux 侧测试依赖 CI 配置，
-  本机仅能执行 Windows 侧（风险 §7）。
+- I-11/X-8 在 OpenSpec 缺失时 skip；M9 已安装 2.5.0 并启用。Linux 侧已在 WSL Ubuntu
+  执行全量测试；WSL 内 OpenSpec shim 无 Node，相关两项按 skip 记录，GitHub CI 安装 Node
+  后会实际执行。
 - 所有测试不得写本仓库；通过 `RELAY_HOME`/`RELAY_NOW` 隔离。
 
 ## 7. 风险与缓解
 
 | 风险 | 缓解 |
 |---|---|
-| OpenSpec 不支持 packets 目录 | SR-OS-3 降级，L6 保持约束；README 记录 |
-| 本机无 Linux/WSL，X-8 无法本地全绿 | 提供 CI 配置；代码层用 pathlib/无 shell 依赖；在 README 标注已验证平台 |
+| OpenSpec 不支持 packets 目录 | 已实测 2.5.0 原生支持；SR-OS-3 未启用，L6 保持约束 |
+| Linux 执行环境 | WSL Ubuntu 全量通过；Windows-only `repo` guard 与 WSL 无 Node 的 OpenSpec 测试按 skip 记录；CI 配置覆盖双平台 |
 | planning-git 竞态在本地 bare 仓库难复现 | pre-receive hook 强制拒绝非快进；必要时串行化 |
 | L18 与 glob 通配符冲突 | 只对字面段检查非法字符；通配符豁免（T-13） |
 | L17/L18 误报 | L17 为 WARN；L18 仅字面路径，规则明确 |
@@ -300,9 +302,9 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 
 | ID | 状态 |
 |---|---|
-| Q1 | M9 安装后锁定版本，写入模板与 README |
-| Q2 | M9 实测，不支持则 SR-OS-3 |
-| Q3 | `push_cmd` 模板留空（手动） |
+| Q1 | **已解决**：OpenSpec 2.5.0 锁定，模板 `openspec_version` 与 README 一致 |
+| Q2 | **已解决**：2.5.0 原生支持 `packets/`，未启用 SR-OS-3 |
+| Q3 | `push_cmd` 模板留空（手动），`relay kb push` 提供占位符与指导 |
 | Q4 | repo-multigit 默认 `integrate: gerrit` |
 | Q5 | 不涉及本仓库 |
 | Q6 | 按设计默认（接口/并发相关必审，其余抽审） |
@@ -310,8 +312,21 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 
 ## 9. 验收标准
 
-- 设计 §11.3 可执行部分：单测/集成全绿；`relay doctor` 在 Windows 无 FAIL（repo 项 N/A）；
-  用一个临时小 change 走完 §9 全流程（含人工闸门与 digest）。
-- 双平台 CI 配置就绪（`.github/workflows/ci.yml`），Linux 执行结果待 CI（本机不伪造）。
+- 设计 §11.3 可执行部分：单测/集成全绿；`relay doctor` 在 Windows 0 FAIL（repo 项 N/A）；
+  临时小 change 已走完 §9 全流程（含人工闸门与 digest），见 `docs/e2e-transcript.md`。
+- 双平台 CI 配置就绪（`.github/workflows/ci.yml`）；Windows 与 WSL Ubuntu 已本地执行；
+  GitHub Actions 本身因无远端未执行，不记为 PASSED。
 - 无第三方 Python 依赖；`python -m unittest discover -s tools/relay/tests` 绿色。
 - M8 完成后仓库内不再有 `prototype/`，模板源为唯一骨架来源。
+
+## 10. 实现结果（2026-12-29）
+
+- M1–M9 全部完成，`impl/relay-v1` 已合入 `main`。
+- Windows 11：146 tests，144 passed，2 skipped（真实 `repo` 仅 Linux）。
+- WSL Ubuntu：146 tests，143 passed，3 skipped（Windows-only `repo` guard；WSL OpenSpec
+  shim 无 Node）；`repo-multigit` copy/repo-start 实测通过。
+- `relay init` 产物 lint 0 error/0 warning；OpenSpec schema valid 且 packets 原生。
+- 端到端记录：`docs/e2e-transcript.md`（H1/H2/H3、digest、2 claims、submit、2 merges、
+  archive、prune、lint clean、doctor 0 failure）。
+- 实现期间修复：模板 `openspec/config.yaml` YAML 引号、Windows `.cmd` 无法由
+  `subprocess` 直接解析导致 doctor 误报、registry 绝对路径测试的跨平台假设。
