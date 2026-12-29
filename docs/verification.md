@@ -40,10 +40,10 @@ Unit rows name the class; integration rows name the exact test function.
 | I-1 | `integration.test_lock_backends.LockBackendTests.test_i1_git_branch_concurrent_and_release_keeps_branch`; parallel worktree claims in `test_parallel_claims_and_i12_from_worktree` | PASS (contention uses git-branch lock; worktree parallelism covered by I-12) | PASS |
 | I-2 | `LockBackendTests.test_i2_planning_git_two_clones_concurrent` | PASS | PASS |
 | I-3 | `LockBackendTests.test_i3_lockfile_concurrent_acquire` | PASS | PASS |
-| I-4 | `integration.test_workflow.ScopeSubmitTests.test_scope_and_submit`, `test_forbidden_path_wins` | PASS | PASS |
+| I-4 | `integration.test_workflow.ScopeSubmitTests.test_scope_and_submit`, `test_forbidden_path_wins` | PASS (scope exit 1; `submit` re-check is not separately asserted) | PASS |
 | I-5 | `GitWorkflowTests.test_block_release_reclaim` | PASS | PASS |
 | I-6 | `integration.test_merge_kb.MergeTests.test_merge_git_worktree_happy_path`, `test_merge_none_inplace_after_code_commit` | PASS | PASS |
-| I-7 | `NoneVcsTests.test_inplace_snapshot_detects_in_scope_and_out_of_scope_files`; `ScopeSubmitTests.test_scope_and_submit` | PASS | PASS |
+| I-7 | `NoneVcsTests.test_inplace_snapshot_detects_in_scope_and_out_of_scope_files`; `ScopeSubmitTests.test_scope_and_submit` | PASS (snapshot + scope exit 1; submit re-check not separately asserted) | PASS |
 | I-8 | `integration.test_repo_vcs.RepoVcsTests.test_repo_start_uses_repo_stub_and_prefixes`, `test_copy_changed_files_are_projects_prefixed` | SKIP: repo-multigit execution is Linux-only | PASS |
 | I-9 | `integration.test_project_resolution.ResolutionTests.test_upward_resolution`, `test_relay_project_env`, `test_registry_code_root_membership`, `test_no_project_anywhere`, `test_explicit_unknown_project` | PASS | PASS |
 | I-10 | `integration.test_docs_commands.DocsCommandTests.test_i10_prune`, `test_i10_drop_requires_force_and_records_decision`, `test_bump_and_truncate`, `test_lint_clean` | PASS | PASS |
