@@ -7,7 +7,22 @@ import sys
 from typing import Sequence
 
 from . import __version__
-from .commands import bump, digest, doctor, drop, lint, prune, register
+from .commands import (
+    block,
+    board,
+    boot,
+    bump,
+    claim,
+    digest,
+    doctor,
+    drop,
+    lint,
+    prune,
+    register,
+    release,
+    scope,
+    submit,
+)
 from .util import RelayError
 
 
@@ -44,6 +59,38 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("doctor", parents=[common], help="check the environment")
     p.set_defaults(func=doctor.run)
+
+    p = sub.add_parser("boot", parents=[common], help="print the role briefing")
+    p.add_argument("--role", required=True, choices=["architect", "executor", "reviewer", "integrator"])
+    p.add_argument("--change")
+    p.set_defaults(func=boot.run)
+
+    p = sub.add_parser("claim", parents=[common], help="claim a ready task")
+    p.add_argument("--change")
+    p.add_argument("--task")
+    p.set_defaults(func=claim.run)
+
+    p = sub.add_parser("release", parents=[common], help="release a claim")
+    p.add_argument("key")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--delete-branch", action="store_true")
+    p.set_defaults(func=release.run)
+
+    p = sub.add_parser("block", parents=[common], help="mark a claimed task blocked")
+    p.add_argument("key")
+    p.add_argument("--note", required=True)
+    p.set_defaults(func=block.run)
+
+    p = sub.add_parser("scope", parents=[common], help="check changed files against the packet")
+    p.add_argument("key")
+    p.set_defaults(func=scope.run)
+
+    p = sub.add_parser("submit", parents=[common], help="verify, check scope and submit")
+    p.add_argument("key")
+    p.set_defaults(func=submit.run)
+
+    p = sub.add_parser("board", parents=[common], help="show the task board")
+    p.set_defaults(func=board.run)
 
     p = sub.add_parser("lint", parents=[common], help="check planning documents")
     p.set_defaults(func=lint.run)

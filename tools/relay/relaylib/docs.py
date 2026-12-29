@@ -75,6 +75,19 @@ class Packet:
             commands.extend(fm.list_value(self.data, key))
         return commands
 
+    def verify_for(self, os_name: str) -> list[str]:
+        commands = fm.list_value(self.data, "verify")
+        commands.extend(fm.list_value(self.data, f"verify_{os_name}"))
+        return commands
+
+    @property
+    def verify_timeout(self) -> int:
+        raw = fm.scalar(self.data, "verify_timeout")
+        try:
+            return max(1, int(raw)) if raw else 1800
+        except ValueError:
+            return 1800
+
 
 @dataclass
 class Requirement:

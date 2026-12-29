@@ -87,10 +87,11 @@ class GitVcsTests(VcsTestBase):
         workdir = vcs.prepare(key, packet("src/*.c"))
         vcs.cleanup(key, workdir)
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             again = vcs.prepare(key, packet("src/*.c"))
         self.assertTrue(again.is_dir())
-        self.assertIn("reusing existing branch", out.getvalue())
+        self.assertIn("reusing existing branch", err.getvalue())
         self.assertEqual(git(["rev-parse", "--abbrev-ref", "HEAD"], again).stdout.strip(), "task/" + key)
 
     def test_inplace_requires_clean_code_root(self) -> None:

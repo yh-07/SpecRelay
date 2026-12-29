@@ -1,6 +1,7 @@
 """git isolation: worktree or inplace (V-1/V-2/V-3)."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ class GitVcs:
 
         exists = self._git(["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"])
         if exists.returncode == 0:
-            print(f"reusing existing branch {branch}")
+            print(f"reusing existing branch {branch}", file=sys.stderr)
             result = self._git(["worktree", "add", str(workdir), branch])
         else:
             result = self._git(["worktree", "add", "-b", branch, str(workdir)])
@@ -93,6 +94,12 @@ class GitVcs:
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RelayError(3, f"git worktree remove failed: {detail}")
+
+    def commit_blocked(self, workdir: Path, note: str) -> None:
+        result = self._git(["commit", "--allow-empty", "-m", f"BLOCKED: {note}"], Path(workdir))
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise RelayError(3, f"cannot create BLOCKED commit in {workdir}: {detail}")
 
     def delete_branch(self, key: str, workdir: Path) -> None:
         branch = branch_name(key)
