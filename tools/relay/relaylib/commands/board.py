@@ -18,7 +18,7 @@ def run(args) -> int:
     pr = project.planning_root
     states = state.build_states(pr, cfg, current_os(), ws)
     awaiting = state.awaiting_human(pr, cfg)
-    l11 = [item for item in Linter(pr, cfg, ws, current_os()).run() if item.rule == "L11"]
+    l11 = Linter(pr, cfg, ws, current_os()).run_only("L11")
 
     if getattr(args, "json", False):
         payload = {
@@ -37,6 +37,7 @@ def run(args) -> int:
                     ),
                     "depends_on": item.depends_on,
                     "os_list": item.os_list,
+                    "tier": item.packet.tier if item.packet is not None else "",
                 }
                 for item in states
             ],
@@ -46,7 +47,7 @@ def run(args) -> int:
         print(json.dumps(payload, ensure_ascii=False))
         return 0
 
-    print("KEY | STATUS | HOST/OS | AGENT | WORKDIR | BLOCKED | DEPENDS | OS-LIMIT")
+    print("KEY | STATUS | TIER | HOST/OS | AGENT | WORKDIR | BLOCKED | DEPENDS | OS-LIMIT")
     for item in states:
         host_os = ""
         agent = ""
@@ -63,6 +64,7 @@ def run(args) -> int:
                 for value in (
                     item.key,
                     item.status,
+                    item.packet.tier if item.packet is not None else "",
                     host_os,
                     agent,
                     workdir,

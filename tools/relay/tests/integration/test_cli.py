@@ -25,7 +25,9 @@ class CliTests(unittest.TestCase):
     def test_version(self) -> None:
         result = run_relay(["--version"], self.base, self.home)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("relay 1.0.0", result.stdout)
+        from relaylib import __version__
+        self.assertEqual(__version__, "1.5.0")
+        self.assertIn(f"relay {__version__}", result.stdout)
 
     def test_register_then_duplicate_requires_force(self) -> None:
         first = run_relay(["register", "demo", "--planning-root", str(self.pr)], self.base, self.home)

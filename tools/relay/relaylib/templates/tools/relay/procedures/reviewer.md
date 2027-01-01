@@ -16,8 +16,8 @@ Do not fix code yourself and do not edit the submission.
 
 ## FAIL
 Edit the packet in the planning repository to state the missing requirement or constraint (a
-requirement change re-runs H2), commit it, then `relay release <change>/<T-id>` with a note for the
-architect. The task returns to READY for a fresh attempt.
+requirement change re-runs H2), commit it, then `relay release <change>/<T-id> --fail --note "<why>"`. The task returns to READY;
+after `low_fail_limit` FAILs relay escalates the packet to tier high (commit the packet change).
 
 ## PASS
 Report `PASS <key>` with the evidence list. The integrator runs `relay merge <key>`; reviewers never

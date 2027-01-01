@@ -14,6 +14,8 @@ python -m unittest discover -s tools/relay/tests -v
 ```
 
 Windows: `Ran 146 tests ... OK (skipped=2)`. WSL: `Ran 146 tests ... OK (skipped=3)`.
+After the v1.4 review patch the suite is 178 tests; both platforms report
+`Ran 178 tests ... OK (skipped=3)` (2026-12-29). The matrix below still names the v1.2.1 tests.
 No test writes into this repository or the real user home; every test uses `tempfile`,
 `RELAY_HOME` and (where time matters) `RELAY_NOW`.
 
@@ -32,7 +34,7 @@ Unit rows name the class; integration rows name the exact test function.
 | config | `unit.test_config.ConfigTests.*` (10 tests) | PASS | PASS |
 | paths / fnmatchcase | `unit.test_paths.PathTests.test_match_is_case_sensitive`, `test_bad_windows_chars`, `test_case_collisions`, `test_windows_reserved`, `test_glob_prefix`, `test_scope_dirs` | PASS | PASS |
 | util / atomic write | `unit.test_util.UtilTests.test_atomic_write_and_json`, `test_missing_command_raises_exit_3`, `test_relay_now_override` | PASS | PASS |
-| L1/L2/L4–L10 | `unit.test_lint.LintTests.test_l1_whitelist`, `test_l2_budget`, `test_l4_version_and_deltas`, `test_l5_task_line`, `test_l6_task_without_packet`, `test_l7_gate`, `test_l8_sections`, `test_l8_verify_required`, `test_l9_unknown_spec_ref`, `test_l10_missing_dependency_and_cycle` | PASS | PASS |
+| L1/L2/L4–L10 | `unit.test_lint.LintTests.test_l1_unregistered_is_warning_and_registry_is_project_defined`, `test_no_size_budget`, `test_l2_*` (v1.4; replaced `test_l1_whitelist`, `test_l2_budget`), `test_l4_version_and_deltas`, `test_l5_task_line`, `test_l6_task_without_packet`, `test_l7_gate`, `test_l8_sections`, `test_l8_verify_required`, `test_l9_unknown_spec_ref`, `test_l10_missing_dependency_and_cycle` | PASS | PASS |
 | L11/L12 | `test_l11_ready_packets_overlap`, `test_l11_disjoint_packets_are_clean`, `test_l12_missing_projects`, `test_l12_files_outside_projects`, `test_l12_files_inside_projects` | PASS | PASS |
 | L13–L18 | `test_l13_knowledge_card`, `test_l14_archive_warns`, `test_l15_frontmatter`, `test_l16_claim_target`, `test_l17_backticked_path`, `test_l18_packet_literal_names` | PASS | PASS |
 | L19/L20 | `test_l19_missing_human`, `test_l19_human_approvers`, `test_l20_statement_and_scenarios` | PASS | PASS |
@@ -131,6 +133,23 @@ for each pair: 1000 packets produce 499,500 pairs. `lint` runs L11 as well. The 
 are on `/mnt/c` (9p mount); `board` on WSL did not finish and was killed, so no timing is
 claimed for it. No performance change was made in this review (no new features); this is
 recorded as an open evidence finding.
+
+### E-4b After the L11 index / packet cache change (2026-12-29)
+
+Same fixture shape (100 changes × 10 packets), Linux native filesystem, Python 3.12, one run each
+after warm-up. L11 now builds file/prefix indexes instead of comparing 499,500 pairs, `board` runs
+only L11, packets are parsed once per process. `unit.test_usage_perf.L11IndexTests` checks the
+indexed result equals the pairwise result on randomized inputs.
+
+| Command | Linux native | NFR-2 (< 2 s) |
+|---|---|---|
+| `relay boot --role architect` | 0.36 s | PASS |
+| `relay board` | 0.59 s | PASS |
+| `relay lint` | 1.19 s | PASS |
+| `relay digest --all` | 0.21 s | PASS |
+| `relay scan-docs` | 0.84 s | — |
+
+Not re-measured on Windows or WSL `/mnt/c`; 9p/SMB filesystems remain slower.
 
 ## E-5 End-to-end transcript
 

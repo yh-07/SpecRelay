@@ -12,16 +12,22 @@ from ..state import load_claims
 from ..util import RelayError, atomic_write, today
 from .common import load_project
 
-DECISIONS_TEMPLATE = "# Decisions\n\n## Active\n\n## Dropped\n"
+DECISIONS_TEMPLATE = "# Decisions\n\n## Active\n\n## Dropped\n\n## Retired\n"
 
 
 def _append_dropped(pr: Path, line: str) -> None:
+    append_log(pr, "Dropped", line)
+
+
+def append_log(pr: Path, section: str, line: str) -> None:
+    """Append a one-line record under '## <section>' of docs/DECISIONS.md."""
     path = pr / "docs" / "DECISIONS.md"
     text = docs.read_text(path) if path.is_file() else DECISIONS_TEMPLATE
     lines = text.splitlines()
-    heading = next((index for index, item in enumerate(lines) if item.strip().lower() == "## dropped"), None)
+    wanted = f"## {section}".lower()
+    heading = next((index for index, item in enumerate(lines) if item.strip().lower() == wanted), None)
     if heading is None:
-        lines.extend(["", "## Dropped"])
+        lines.extend(["", f"## {section}"])
         heading = len(lines) - 1
     end = next((index for index in range(heading + 1, len(lines)) if lines[index].startswith("## ")), len(lines))
     insert_at = end

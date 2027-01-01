@@ -29,8 +29,8 @@ class DocsCommandTests(unittest.TestCase):
         self.pr = standard_project(self.base)
         self.change = self.pr / "openspec" / "changes" / "add-x"
 
-    def relay(self, *args: str) -> tuple[int, dict]:
-        result = run_relay(list(args), self.pr, self.home)
+    def relay(self, *args: str, extra_env: dict[str, str] | None = None) -> tuple[int, dict]:
+        result = run_relay(list(args), self.pr, self.home, extra_env)
         payload = parse_json(result) if "--json" in args and result.stdout.strip() else {}
         return result.returncode, payload
 
@@ -135,7 +135,8 @@ class DocsCommandTests(unittest.TestCase):
         self.assertIn("DROPPED add-x: obsolete", decisions)
 
     def test_bump_and_truncate(self) -> None:
-        code, payload = self.relay("bump", "minor", "--note", "new flow", "--json")
+        frozen = {"RELAY_NOW": "2026-12-29"}
+        code, payload = self.relay("bump", "minor", "--note", "new flow", "--json", extra_env=frozen)
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["new"], "0.2.0")
         design = (self.pr / "docs" / "DESIGN.md").read_text(encoding="utf-8")
@@ -143,7 +144,7 @@ class DocsCommandTests(unittest.TestCase):
         self.assertIn("- v0.2.0 (2026-12-29): new flow", design)
 
         for index in range(6):
-            code, _ = self.relay("bump", "patch", "--note", f"p{index}", "--json")
+            code, _ = self.relay("bump", "patch", "--note", f"p{index}", "--json", extra_env=frozen)
             self.assertEqual(code, 0)
         text = (self.pr / "docs" / "DESIGN.md").read_text(encoding="utf-8")
         section = text.split("## Recent deltas", 1)[1].split("## ", 1)[0]

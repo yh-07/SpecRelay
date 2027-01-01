@@ -1,0 +1,7 @@
+#!/bin/sh
+# SpecRelay launcher: local copy first, then the shared tool in $RELAY_TOOL (dir containing relay.py).
+here="$(dirname "$0")"
+if [ -f "$here/relay.py" ]; then exec python3 "$here/relay.py" "$@"; fi
+if [ -n "$RELAY_TOOL" ] && [ -f "$RELAY_TOOL/relay.py" ]; then exec python3 "$RELAY_TOOL/relay.py" "$@"; fi
+echo "relay: set RELAY_TOOL to the shared SpecRelay tools/relay directory, or put it on PATH" >&2
+exit 3

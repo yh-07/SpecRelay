@@ -1,13 +1,14 @@
-"""relay lint rules L1-L10 and L13-L21 (SR-LINT)."""
+"""relay lint rules L1-L22 (SR-LINT). L1/L2 are registry/lifecycle checks (v1.4); no size budgets."""
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from . import docs, fm, paths, project, tokens
+from . import docs, fm, lifecycle, models, paths, project
 from .config import Config, Workspace
 
 ERROR = "ERROR"
@@ -50,6 +51,10 @@ class Linter:
 
     # -- helpers ---------------------------------------------------------
     def _rel(self, path: Path) -> str:
+        text = str(path)
+        root = str(self.pr)
+        if text.startswith(root + os.sep):
+            return text[len(root) + 1 :].replace(os.sep, "/")
         try:
             return path.resolve().relative_to(self.pr).as_posix()
         except ValueError:
@@ -82,9 +87,14 @@ class Linter:
                 result.append(path)
         return sorted(result)
 
+    def run_only(self, *rules: str) -> list[Finding]:
+        """Run selected rules (e.g. board needs only L11; NFR-2)."""
+        for rule in rules:
+            getattr(self, "rule_" + rule.lower())()
+        return list(self.findings)
+
     def run(self) -> list[Finding]:
-        self.rule_l1()
-        self.rule_l2()
+        self._lifecycle()
         self.rule_l4()
         self.rule_l5()
         self.rule_l6()
@@ -103,32 +113,59 @@ class Linter:
         self.rule_l19()
         self.rule_l20()
         self.rule_l21()
+        self.rule_l22()
         return sorted(
             self.findings,
             key=lambda f: (int(f.rule[1:]) if f.rule[1:].isdigit() else 99, f.path, f.line, f.message),
         )
 
-    # -- L1 documentation whitelist --------------------------------------
-    def rule_l1(self) -> None:
-        for path in self._md:
-            rel = self._rel(path)
-            if not any(paths.match(rel, pattern) for pattern in self.cfg.allowed_docs):
-                self.add(ERROR, "L1", path, "document is outside the allowed whitelist; use relay digest instead")
+    # -- L1 document registry / L2 lifecycle (SR-DOCLC) ------------------
+    def _lifecycle(self) -> None:
+        for item in lifecycle.structural(self.pr, self.cfg):
+            rule = "L1" if item.kind == "unregistered" else "L2"
+            level = ERROR if item.level == "ERROR" else WARN
+            self.add(level, rule, item.path, f"[{item.kind}] {item.message}", item.line)
 
-    # -- L2 budgets ------------------------------------------------------
-    def rule_l2(self) -> None:
-        for path in self._files:
-            rel = self._rel(path)
-            limits = [limit for pattern, limit in self.cfg.budgets.items() if paths.match(rel, pattern)]
-            if not limits:
-                continue
-            limit = min(limits)
-            text = path.read_text(encoding="utf-8", errors="replace")
-            used = tokens.estimate(text)
-            if used > limit:
-                self.add(ERROR, "L2", path, f"{used} tokens > budget {limit}")
-            elif used > limit * 0.85:
-                self.add(WARN, "L2", path, f"{used} tokens > 85% of budget {limit}")
+    # -- L22 model tier routing (SR-MODEL-3) ------------------------------
+    def rule_l22(self) -> None:
+        try:
+            routing = models.load(self.pr)
+        except Exception as exc:  # noqa: BLE001 - surfaced as a lint error
+            self.add(ERROR, "L22", "tools/relay/models.yaml", str(getattr(exc, "message", exc)))
+            return
+        for change in docs.active_changes(self.pr):
+            done = {entry.id for entry in docs.read_tasks(self.pr, change) if entry.done}
+            total = 0
+            high = 0
+            for path in docs.packet_paths(self.pr, change):
+                try:
+                    packet = docs.load_packet(path)
+                except fm.FmError:
+                    continue
+                if packet.fail_count < 0:
+                    self.add(ERROR, "L22", path, "fail_count must be a non-negative integer (managed by relay release --fail)")
+                if packet.tier not in models.TIERS:
+                    self.add(ERROR, "L22", path, f"tier must be low or high, not {packet.tier!r}")
+                    continue
+                if packet.tier == "high" and packet.tier_reason not in routing.tier_reasons:
+                    self.add(
+                        ERROR,
+                        "L22",
+                        path,
+                        "tier: high needs tier_reason in " + ", ".join(routing.tier_reasons),
+                    )
+                if (packet.id or path.stem) in done:
+                    continue
+                total += 1
+                high += packet.tier == "high"
+            if high >= 2 and total and high / total > routing.high_task_max_ratio:
+                self.add(
+                    WARN,
+                    "L22",
+                    docs.tasks_file(self.pr, change),
+                    f"{high}/{total} open tasks are tier high (> {routing.high_task_max_ratio:.0%}); split complex work "
+                    "so low-tier subagents can do it",
+                )
 
     # -- L4 DESIGN.md ----------------------------------------------------
     def rule_l4(self) -> None:
@@ -305,9 +342,16 @@ class Linter:
                 unresolved.append(pattern)
         return actual, unresolved
 
+    def _expand_cached(self, patterns: list[str]) -> tuple[set[str], list[str]]:
+        cache = self.__dict__.setdefault("_expand_cache", {})
+        key = tuple(patterns)
+        if key not in cache:
+            cache[key] = self._expand(patterns)
+        return cache[key]
+
     def _patterns_overlap(self, left: list[str], right: list[str]) -> bool:
-        left_actual, left_open = self._expand(left)
-        right_actual, right_open = self._expand(right)
+        left_actual, left_open = self._expand_cached(left)
+        right_actual, right_open = self._expand_cached(right)
         if left_actual & right_actual:
             return True
         for pattern in left_open:
@@ -339,15 +383,56 @@ class Linter:
                     continue
                 if all(dep in done for dep in packet.depends_on):
                     ready.append((docs.claim_key(change, task_id), packet))
-        for index, (key, first) in enumerate(ready):
-            for other_key, second in ready[index + 1 :]:
-                if self._patterns_overlap(first.files_allowed, second.files_allowed):
-                    self.add(
-                        ERROR,
-                        "L11",
-                        first.path,
-                        f"{key} and {other_key} can be READY together and their files_allowed overlap",
-                    )
+        for left, right in self._overlapping_pairs([packet.files_allowed for _, packet in ready]):
+            key, first = ready[left]
+            other_key = ready[right][0]
+            self.add(
+                ERROR,
+                "L11",
+                first.path,
+                f"{key} and {other_key} can be READY together and their files_allowed overlap",
+            )
+
+    def _overlapping_pairs(self, allowed: list[list[str]]) -> list[tuple[int, int]]:
+        """Same result as pairwise _patterns_overlap, via indexes (NFR-2: O(n) not O(n^2) globbing)."""
+        expanded = [self._expand_cached(patterns) for patterns in allowed]
+        pairs: set[tuple[int, int]] = set()
+
+        def add(one: int, two: int) -> None:
+            if one != two:
+                pairs.add((min(one, two), max(one, two)))
+
+        owners: dict[str, set[int]] = {}
+        for index, (actual, _open) in enumerate(expanded):
+            for name in actual:
+                owners.setdefault(name, set()).add(index)
+        for indexes in owners.values():
+            ordered = sorted(indexes)
+            for position, one in enumerate(ordered):
+                for two in ordered[position + 1 :]:
+                    add(one, two)
+
+        all_actual = sorted(owners)
+        prefix_owners: dict[str, set[int]] = {}
+        for index, (_actual, open_patterns) in enumerate(expanded):
+            for pattern in open_patterns:
+                for name in all_actual:
+                    if paths.match(name, pattern):
+                        for owner in owners[name]:
+                            add(index, owner)
+                prefix_owners.setdefault(paths.glob_prefix(pattern), set()).add(index)
+        for prefix, indexes in prefix_owners.items():
+            ordered = sorted(indexes)
+            for position, one in enumerate(ordered):
+                for two in ordered[position + 1 :]:
+                    add(one, two)
+            for length in range(len(prefix)):
+                ancestors = prefix_owners.get(prefix[:length])
+                if ancestors:
+                    for one in indexes:
+                        for two in ancestors:
+                            add(one, two)
+        return sorted(pairs)
 
     # -- L12 repo-multigit projects --------------------------------------
     def rule_l12(self) -> None:
@@ -582,7 +667,7 @@ class Linter:
                         claim_file,
                         f"ticked task {key} still has a claim file; only relay merge may tick{detail}",
                     )
-                if history and not any(subject.startswith(f"merge {key}") for subject in history):
+                if history and not any(subject == f"merge {key}" for subject in history):
                     self.add(
                         WARN,
                         "L21",

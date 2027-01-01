@@ -160,3 +160,42 @@ def list_value(data: dict[str, Any], key: str) -> list[str]:
     if isinstance(value, list):
         return [str(item) for item in value]
     return [str(value)]
+
+
+def set_scalars(text: str, updates: dict[str, str]) -> str:
+    """Set top-level scalar keys in the frontmatter, preserving every other line.
+
+    Adds a frontmatter block when the document has none. Existing keys are replaced
+    in place (including a following indented list); new keys go before the closing
+    '---'. Values are written plain unless they need quoting.
+    """
+    def render(key: str, value: str) -> str:
+        needs_quote = value == "" or any(ch in value for ch in ":#[]{}&*!|>'\"%@`") or value != value.strip()
+        shown = '"' + value.replace('"', "'") + '"' if needs_quote else value
+        return f"{key}: {shown}"
+
+    normalized = text.replace("\r\n", "\n")
+    lines = normalized.split("\n")
+    if not lines or lines[0].strip() != "---":
+        block = ["---", *(render(key, value) for key, value in updates.items()), "---"]
+        return "\n".join(block) + "\n" + normalized
+    end = next((index for index in range(1, len(lines)) if lines[index].strip() == "---"), None)
+    if end is None:
+        raise FmError("frontmatter is not closed")
+    pending = dict(updates)
+    out: list[str] = [lines[0]]
+    index = 1
+    while index < end:
+        raw = lines[index]
+        key = raw.split(":", 1)[0].strip() if ":" in raw and raw[:1] not in (" ", "\t") else None
+        if key in pending:
+            out.append(render(key, pending.pop(key)))
+            index += 1
+            while index < end and lines[index][:1] in (" ", "\t"):
+                index += 1  # drop the old indented list under this key
+            continue
+        out.append(raw)
+        index += 1
+    out.extend(render(key, value) for key, value in pending.items())
+    out.extend(lines[end:])
+    return "\n".join(out)

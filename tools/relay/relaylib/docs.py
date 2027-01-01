@@ -69,6 +69,23 @@ class Packet:
         return fm.list_value(self.data, "projects")
 
     @property
+    def tier(self) -> str:
+        """Model tier for this task (SR-MODEL-3); low unless the architect justifies high."""
+        return (fm.scalar(self.data, "tier") or "low").strip()
+
+    @property
+    def tier_reason(self) -> str:
+        return fm.scalar(self.data, "tier_reason").strip()
+
+    @property
+    def fail_count(self) -> int:
+        raw = fm.scalar(self.data, "fail_count").strip()
+        try:
+            return max(0, int(raw)) if raw else 0
+        except ValueError:
+            return -1
+
+    @property
     def verify_commands(self) -> list[str]:
         commands: list[str] = []
         for key in ("verify", "verify_linux", "verify_windows"):
@@ -184,7 +201,25 @@ def packet_paths(pr: Path, change: str) -> list[Path]:
     return sorted(root.glob("T-*.md"))
 
 
+_PACKET_CACHE: dict[tuple[str, int, int], Packet] = {}
+
+
 def load_packet(path: Path) -> Packet:
+    """Parse a packet; cached per (path, mtime, size) within one process (NFR-2)."""
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        key = None
+    if key is not None and key in _PACKET_CACHE:
+        return _PACKET_CACHE[key]
+    packet = _load_packet(path)
+    if key is not None:
+        _PACKET_CACHE[key] = packet
+    return packet
+
+
+def _load_packet(path: Path) -> Packet:
     text = read_text(path)
     data = fm.parse(text)
     sections = [match.group(1).strip() for match in (SECTION_RE.match(line) for line in text.splitlines()) if match]

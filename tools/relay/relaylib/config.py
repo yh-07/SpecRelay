@@ -9,32 +9,14 @@ from typing import Any
 from .paths import is_absolute_any
 from .util import RelayError, read_text
 
-DEFAULT_BUDGETS: dict[str, int] = {
-    "AGENTS.md": 1500,
-    "docs/DESIGN.md": 3000,
-    "docs/DECISIONS.md": 2500,
-    "openspec/specs/*/spec.md": 4000,
-    "openspec/changes/*/proposal.md": 900,
-    "openspec/changes/*/design.md": 5000,
-    "openspec/changes/*/packets/T-*.md": 2500,
-    "docs/knowledge/inbox.md": 1500,
-    "docs/knowledge/cards/*.md": 700,
+DOC_CLASSES = ("living", "change", "knowledge", "reference", "archived")
+DEFAULT_DOCS: dict[str, Any] = {
+    "registry": [],  # project-specific (glob, class); defaults are built in (lifecycle.registry)
+    "archive_dir": "docs/archive",
+    "review_days": 90,  # relay scan-docs: living docs not updated for N days (0 = off)
+    "archive_keep_days": 180,  # relay scan-docs: archived entries older than N days (0 = keep)
 }
-
-DEFAULT_ALLOWED_DOCS: list[str] = [
-    "docs/DESIGN.md",
-    "docs/DECISIONS.md",
-    "docs/knowledge/inbox.md",
-    "docs/knowledge/cards/*.md",
-    "openspec/specs/*/spec.md",
-    "openspec/changes/*/proposal.md",
-    "openspec/changes/*/clarify.md",
-    "openspec/changes/*/design.md",
-    "openspec/changes/*/analysis.md",
-    "openspec/changes/*/tasks.md",
-    "openspec/changes/*/specs/*/spec.md",
-    "openspec/changes/*/packets/T-*.md",
-]
+REMOVED_KEYS = ("budgets", "allowed_docs")
 
 DEFAULT_PACKET: dict[str, Any] = {
     "required_keys": ["id", "title", "spec_refs", "files_allowed"],
@@ -57,7 +39,6 @@ OPENSPEC_VERSION = "2.5.0"
 
 DEFAULT_ROLES: dict[str, dict[str, Any]] = {
     "architect": {
-        "tier": "high",
         "read": [
             "AGENTS.md",
             "tools/relay/procedures/architect.md",
@@ -70,12 +51,12 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
             "Run human gates H1 (proposal), H2 (spec delta), H3 (design); record HUMAN: in analysis.md.",
             "Use the OpenSpec flow; write packets only after GATE: PASS.",
             "Never tick tasks.md; integrator ticks via relay merge.",
-            "Delete wrong/abandoned design; relay drop <change> --reason for whole changes.",
+            "Decide, split and review; delegate exploration, coding, tests, merging and knowledge drafts to low-tier subagents.",
+            "Superseded/wrong design: write the new doc, then relay retire <old> in the same commit; relay drop <change> for whole changes.",
         ],
         "on_done": ["relay digest --change {change}", "relay lint", "commit and push"],
     },
     "executor": {
-        "tier": "low",
         "read": [
             "AGENTS.md section 'Executor card'",
             "tools/relay/procedures/executor.md",
@@ -93,7 +74,6 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
         ],
     },
     "reviewer": {
-        "tier": "high",
         "read": [
             "tools/relay/procedures/reviewer.md",
             "{packet}",
@@ -104,10 +84,9 @@ DEFAULT_ROLES: dict[str, dict[str, Any]] = {
             "Default FAIL; pass only with evidence.",
             "Do not edit code; change the packet in the planning repo and relay release <key>.",
         ],
-        "on_done": ["relay release {key} (on FAIL)", "relay merge {key} (integrator, on PASS)"],
+        "on_done": ["relay release {key} --fail --note \"<why>\" (on FAIL)", "relay merge {key} (integrator, on PASS)"],
     },
     "integrator": {
-        "tier": "high",
         "read": [
             "tools/relay/procedures/integrator.md",
             "relay board",
@@ -131,18 +110,18 @@ _TOP_KEYS = {
     "recent_deltas",
     "human_gates",
     "human_approvers",
-    "budgets",
-    "allowed_docs",
+    "docs",
     "packet",
     "scope_ignore",
     "roles",
     "knowledge",
 }
-_WORKSPACE_KEYS = {"code_root", "vcs", "isolation", "worktree_base", "integrate"}
+_WORKSPACE_KEYS = {"code_root", "vcs", "isolation", "worktree_base", "integrate", "base_branch"}
 _LOCK_KEYS = {"backend", "remote", "stale_hours"}
 _PACKET_KEYS = {"required_keys", "required_sections", "max_files_allowed"}
 _KNOWLEDGE_KEYS = {"backend", "push_cmd", "note"}
-_ROLE_KEYS = {"tier", "read", "rules", "on_done"}
+_ROLE_KEYS = {"tier", "read", "rules", "on_done"}  # tier is optional; models.yaml wins
+_DOCS_KEYS = {"registry", "archive_dir", "review_days", "archive_keep_days"}
 _VCS_VALUES = {"git", "repo-multigit", "none"}
 _ISOLATION_VALUES = {"worktree", "repo-start", "copy", "inplace"}
 _VCS_ISOLATION = {
@@ -216,12 +195,8 @@ class Config:
         return list(self.data.get("human_approvers", []))
 
     @property
-    def budgets(self) -> dict[str, int]:
-        return dict(self.data["budgets"])
-
-    @property
-    def allowed_docs(self) -> list[str]:
-        return list(self.data["allowed_docs"])
+    def docs(self) -> dict[str, Any]:
+        return dict(self.data["docs"])
 
     @property
     def packet(self) -> dict[str, Any]:
@@ -247,6 +222,7 @@ class Workspace:
     vcs: str
     isolation: str
     integrate: str
+    base_branch: str = ""
 
 
 def _warn_unknown(mapping: dict[str, Any], known: set[str], prefix: str, warnings: list[str]) -> None:
@@ -279,7 +255,10 @@ def load(pr: Path | str) -> Config:
 
 def validate(raw: dict[str, Any]) -> Config:
     warnings: list[str] = []
-    _warn_unknown(raw, _TOP_KEYS, "", warnings)
+    for key in REMOVED_KEYS:
+        if key in raw:
+            warnings.append(f"config key {key} was removed in v1.4 (no size budgets or doc whitelist); ignored")
+    _warn_unknown({k: v for k, v in raw.items() if k not in REMOVED_KEYS}, _TOP_KEYS, "", warnings)
 
     for key in ("schema_version", "project", "workspace", "lock", "roles"):
         if key not in raw:
@@ -304,6 +283,11 @@ def validate(raw: dict[str, Any]) -> Config:
     integrate = workspace.get("integrate", "gerrit" if vcs == "repo-multigit" else "merge")
     if integrate not in {"merge", "gerrit"}:
         raise RelayError(2, f"invalid workspace.integrate: {integrate!r}")
+    base_branch = workspace.get("base_branch")
+    if base_branch is not None and (not isinstance(base_branch, str) or not base_branch.strip()):
+        raise RelayError(2, "workspace.base_branch must be a non-empty string")
+    if base_branch is not None and vcs != "git":
+        raise RelayError(2, "workspace.base_branch is only supported with workspace.vcs=git")
     for key in ("code_root", "worktree_base"):
         value = workspace.get(key)
         if value is None:
@@ -343,18 +327,27 @@ def validate(raw: dict[str, Any]) -> Config:
         if "<" not in approver or "@" not in approver or ">" not in approver:
             raise RelayError(2, f"human_approvers entry must look like 'Name <email>': {approver!r}")
 
-    budgets = raw.get("budgets", DEFAULT_BUDGETS)
-    if not isinstance(budgets, dict):
-        raise RelayError(2, "budgets must be an object")
-    merged_budgets = dict(DEFAULT_BUDGETS)
-    for glob, limit in budgets.items():
-        if not isinstance(limit, int) or limit <= 0:
-            raise RelayError(2, f"budget for {glob!r} must be a positive integer")
-        merged_budgets[str(glob)] = limit
-
-    allowed_docs = raw.get("allowed_docs", DEFAULT_ALLOWED_DOCS)
-    if not isinstance(allowed_docs, list) or any(not isinstance(item, str) for item in allowed_docs):
-        raise RelayError(2, "allowed_docs must be a list of strings")
+    docs_raw = raw.get("docs", {})
+    if not isinstance(docs_raw, dict):
+        raise RelayError(2, "docs must be an object")
+    _warn_unknown(docs_raw, _DOCS_KEYS, "docs.", warnings)
+    merged_docs = {**DEFAULT_DOCS, **docs_raw}
+    registry = merged_docs["registry"]
+    if not isinstance(registry, list):
+        raise RelayError(2, "docs.registry must be a list of {glob, class}")
+    for entry in registry:
+        if not isinstance(entry, dict) or not isinstance(entry.get("glob"), str) or not entry["glob"].strip():
+            raise RelayError(2, f"docs.registry entry must have a glob: {entry!r}")
+        if entry.get("class") not in DOC_CLASSES:
+            raise RelayError(2, f"docs.registry class must be one of {', '.join(DOC_CLASSES)}: {entry!r}")
+        if is_absolute_any(entry["glob"]):
+            raise RelayError(2, f"docs.registry glob must be relative to the planning root: {entry['glob']!r}")
+    archive_dir = merged_docs["archive_dir"]
+    if not isinstance(archive_dir, str) or not archive_dir.strip("/") or is_absolute_any(archive_dir):
+        raise RelayError(2, "docs.archive_dir must be a relative directory")
+    for key in ("review_days", "archive_keep_days"):
+        if not isinstance(merged_docs[key], int) or merged_docs[key] < 0:
+            raise RelayError(2, f"docs.{key} must be an integer >= 0 (0 disables the check)")
 
     packet = raw.get("packet", DEFAULT_PACKET)
     if not isinstance(packet, dict):
@@ -376,7 +369,7 @@ def validate(raw: dict[str, Any]) -> Config:
         if not isinstance(role, dict):
             raise RelayError(2, f"role {role_name!r} must be an object")
         _warn_unknown(role, _ROLE_KEYS, f"roles.{role_name}.", warnings)
-        if role.get("tier") not in {"high", "low"}:
+        if "tier" in role and role.get("tier") not in {"high", "low"}:
             raise RelayError(2, f"role {role_name!r} tier must be high or low")
         for field in ("read", "rules", "on_done"):
             if not isinstance(role.get(field, []), list):
@@ -395,8 +388,9 @@ def validate(raw: dict[str, Any]) -> Config:
     data["lock"] = {"remote": "origin", "stale_hours": 24, **lock}
     data["human_gates"] = list(gates)
     data["human_approvers"] = list(approvers)
-    data["budgets"] = merged_budgets
-    data["allowed_docs"] = list(allowed_docs)
+    for key in REMOVED_KEYS:
+        data.pop(key, None)
+    data["docs"] = merged_docs
     data["packet"] = merged_packet
     data.setdefault("recent_deltas", 5)
     data["knowledge"] = {"backend": "none", "push_cmd": "", "note": "", **knowledge}
@@ -426,6 +420,7 @@ def resolve_workspace(cfg: Config, pr: Path, registry_entry: dict[str, Any] | No
         vcs=cfg.vcs,
         isolation=cfg.isolation,
         integrate=cfg.integrate,
+        base_branch=str(cfg.workspace.get("base_branch") or ""),
     )
 
 
@@ -445,14 +440,13 @@ def default_config(project: str) -> dict[str, Any]:
         "recent_deltas": 5,
         "human_gates": list(DEFAULT_HUMAN_GATES),
         "human_approvers": [],
-        "budgets": dict(DEFAULT_BUDGETS),
-        "allowed_docs": list(DEFAULT_ALLOWED_DOCS),
+        "docs": {key: (list(value) if isinstance(value, list) else value) for key, value in DEFAULT_DOCS.items()},
         "packet": {
             "required_keys": list(DEFAULT_PACKET["required_keys"]),
             "required_sections": list(DEFAULT_PACKET["required_sections"]),
             "max_files_allowed": DEFAULT_PACKET["max_files_allowed"],
         },
         "scope_ignore": [],
-        "roles": {name: dict(role) for name, role in DEFAULT_ROLES.items()},
+        "roles": {name: {key: list(value) for key, value in role.items()} for name, role in DEFAULT_ROLES.items()},
         "knowledge": {"backend": "none", "push_cmd": "", "note": ""},
     }

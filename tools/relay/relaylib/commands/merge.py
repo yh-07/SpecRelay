@@ -50,9 +50,9 @@ def _require_clean(root: Path, label: str, ignore_operational: bool = False) -> 
         raise RelayError(1, f"{label} has uncommitted changes: {listed}{more}")
 
 
-def _require_git_state(root: Path, cfg, label: str, ignore_operational: bool = False) -> None:
+def _require_git_state(root: Path, cfg, label: str, ignore_operational: bool = False, expected: str | None = None) -> None:
     branch = current_branch(root)
-    expected = default_branch(root, cfg.remote)
+    expected = expected or default_branch(root, cfg.remote)
     if expected is not None and branch != expected:
         raise RelayError(2, f"{label} must be on its main branch '{expected}' (currently '{branch}')")
     _require_clean(root, label, ignore_operational)
@@ -110,7 +110,9 @@ def run(args) -> int:
         if cfg.vcs == "git":
             _require_clean(workdir, "task workdir")
             if workdir.resolve() != pr.resolve():
-                _require_git_state(ws.code_root, cfg, "code root")
+                same_repo = Path(ws.code_root).resolve() == pr.resolve()
+                _require_git_state(ws.code_root, cfg, "code root", ignore_operational=same_repo,
+                                  expected=ws.base_branch or None)
         vcs = make_vcs(pr, cfg, ws)
         check_merge = getattr(vcs, "check_merge", None)
         if callable(check_merge):

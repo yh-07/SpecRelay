@@ -102,7 +102,9 @@ def is_network_path(path: Path | str) -> bool:
     """True for UNC paths / network filesystems (SR-LOCK-6)."""
     value = str(path)
     if os.name == "nt" or value.startswith("\\\\"):
-        return value.replace("/", "\\").startswith("\\\\")
+        if value.replace("/", "\\").startswith("\\\\"):
+            return True
+        return _windows_remote_drive(value)
     try:
         mounts = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -119,6 +121,24 @@ def is_network_path(path: Path | str) -> bool:
             if len(mount) >= len(best_mount):
                 best_mount, best_type = mount, fstype
     return best_type.lower() in {"nfs", "nfs4", "cifs", "smbfs", "smb3"}
+
+
+def _windows_remote_drive(value: str) -> bool:
+    """True when a drive letter is a mapped network drive (GetDriveTypeW == DRIVE_REMOTE)."""
+    if os.name != "nt":
+        return False
+    drive = os.path.splitdrive(os.path.abspath(value))[0]
+    if not drive:
+        return False
+    if drive.startswith("\\\\"):
+        return True
+    try:
+        import ctypes  # stdlib; Windows only
+
+        drive_remote = 4
+        return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == drive_remote
+    except (AttributeError, OSError):
+        return False
 
 
 def relative_posix(path: Path | str, root: Path | str) -> str:

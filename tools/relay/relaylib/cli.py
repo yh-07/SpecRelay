@@ -15,7 +15,9 @@ from .commands import (
     claim,
     digest,
     doctor,
+    dispatch,
     drop,
+    deinit,
     init,
     kb,
     lint,
@@ -23,8 +25,12 @@ from .commands import (
     prune,
     register,
     release,
+    retire,
+    scan_docs,
     scope,
     submit,
+    sync_agents,
+    update,
 )
 from .util import RelayError
 
@@ -60,10 +66,31 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=register.run)
 
-    p = sub.add_parser("init", parents=[common], help="write the planning skeleton")
+    p = sub.add_parser("init", parents=[common], help="set up a project: planning skeleton, registry, agent skills")
+    p.add_argument("--planning-root", help="planning repository (default: current directory)")
+    p.add_argument("--code-root", help="existing code repository/workspace")
+    p.add_argument("--worktree-base", help="where task worktrees are created")
+    p.add_argument("--base-branch", help="code branch tasks start from and merge into (git only)")
+    p.add_argument("--tools", help="agent integrations: claude,codex | all | none (default: detect)")
+    p.add_argument("--scope", choices=("project", "user"), default="project",
+                   help="install skills into the project roots or the user's home")
+    p.add_argument("--no-git", action="store_true", help="do not git-init the planning root")
+    p.add_argument("--force", action="store_true", help="replace registry entry / overwrite edited skills")
     p.add_argument("--global-pointer", action="store_true", help="append pointers to user-level agent files")
     p.add_argument("--yes", action="store_true", help="confirm the global pointer non-interactively")
     p.set_defaults(func=init.run)
+
+    p = sub.add_parser("update", parents=[common], help="refresh SpecRelay-managed agent files")
+    p.add_argument("--tools", help="add integrations: claude,codex | all")
+    p.add_argument("--scope", choices=("project", "user"), default="project")
+    p.add_argument("--force", action="store_true", help="overwrite files edited by hand")
+    p.set_defaults(func=update.run)
+
+    p = sub.add_parser("deinit", parents=[common], help="remove SpecRelay's agent integration (keeps planning data)")
+    p.add_argument("--scope", choices=("project", "user"), default="project")
+    p.add_argument("--unregister", action="store_true", help="also drop this machine's registry entry")
+    p.add_argument("--force", action="store_true", help="also delete files edited by hand")
+    p.set_defaults(func=deinit.run)
 
     p = sub.add_parser("doctor", parents=[common], help="check the environment")
     p.set_defaults(func=doctor.run)
@@ -82,6 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("key")
     p.add_argument("--force", action="store_true")
     p.add_argument("--delete-branch", action="store_true")
+    p.add_argument("--fail", action="store_true", help="reviewer FAIL: count it and escalate the tier at the limit")
+    p.add_argument("--note", default="", help="short reason recorded with --fail")
     p.set_defaults(func=release.run)
 
     p = sub.add_parser("block", parents=[common], help="mark a claimed task blocked")
@@ -132,6 +161,31 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("part", choices=["major", "minor", "patch"])
     p.add_argument("--note", required=True)
     p.set_defaults(func=bump.run)
+
+    p = sub.add_parser("retire", parents=[common], help="archive or delete a superseded/wrong document")
+    p.add_argument("path")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--by", help="the document that replaces it")
+    p.add_argument("--delete", action="store_true", help="delete instead of moving to docs.archive_dir")
+    p.add_argument("--rewrite-refs", action="store_true", help="replace references to path with --by")
+    p.set_defaults(func=retire.run)
+
+    p = sub.add_parser("scan-docs", parents=[common], help="list outdated/superseded/orphan documents")
+    p.set_defaults(func=scan_docs.run)
+
+    p = sub.add_parser("sync-agents", parents=[common], help="generate subagent files from models.yaml")
+    p.add_argument("--agent", default="claude-code")
+    p.add_argument("--target", help="directory to write into (default: planning root)")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=sync_agents.run)
+
+    p = sub.add_parser("dispatch", parents=[common], help="run a role/task on its tier in a fresh agent process")
+    p.add_argument("--role")
+    p.add_argument("--task", help="<change>/<T-id>")
+    p.add_argument("--agent", help="agent key in models.yaml dispatch (default: $RELAY_AGENT)")
+    p.add_argument("--prompt", help="extra request text")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(func=dispatch.run)
     return parser
 
 

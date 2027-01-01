@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .. import state
+from .. import models, state
 from ..lock import make_backend
 from ..project import require_main_branch
 from ..util import RelayError, agent_name, current_os, hostname, now_iso
@@ -50,13 +50,11 @@ def run(args) -> int:
         if item.status == state.READY and session.gates_ok(pr, cfg, item.change)
     ]
 
+    occupying = (state.CLAIMED, state.BLOCKED, state.SUBMITTED, state.STALE)
     if cfg.isolation == "inplace" and candidates:
-        active = next(
-            (item for item in states if item.status == state.CLAIMED and item.key != candidates[0].key),
-            None,
-        )
+        active = next((item for item in states if item.status in occupying), None)
         if active is not None:
-            raise RelayError(1, "inplace isolation: serial only")
+            raise RelayError(1, f"inplace isolation: serial only ({active.key} is {active.status})")
 
     if not candidates:
         reasons: list[str] = []
@@ -71,6 +69,7 @@ def run(args) -> int:
 
     lock = make_backend(pr, cfg, ws)
     vcs = make_vcs(pr, cfg, ws)
+    routing = models.load(pr)
     won = None
     workdir = None
     for candidate in candidates:
@@ -87,9 +86,19 @@ def run(args) -> int:
             "snapshot": _snapshot_for(candidate.key, cfg),
             "blocked": "",
             "submitted_at": "",
+            "tier": candidate.packet.tier if candidate.packet is not None else "low",
+            "model": routing.model_for(
+                candidate.packet.tier if candidate.packet is not None else "low", agent_name()
+            ),
         }
         if not lock.acquire(candidate.key, claim):
             continue
+        if cfg.isolation == "inplace":
+            # Two claims may pass the pre-check concurrently; back off if another exists.
+            others = [key for key in lock.list() if key != candidate.key]
+            if others:
+                lock.release(candidate.key)
+                raise RelayError(1, f"inplace isolation: serial only ({others[0]} claimed concurrently)")
         try:
             workdir = vcs.prepare(candidate.key, candidate.packet)
         except BaseException:
@@ -100,6 +109,7 @@ def run(args) -> int:
             workdir=str(workdir),
             branch=claim["branch"],
             snapshot=claim["snapshot"],
+            base=getattr(vcs, "last_base", "") or "",
         )
         won = candidate
         break

@@ -29,6 +29,13 @@ class RepoVcs:
         self.cfg = cfg
         self.ws = ws
         self.cr = Path(ws.code_root)
+        # project -> commit the task started from (recorded in claim["base"]).
+        self.base: dict[str, str] = {}
+        self.last_base: dict[str, str] = {}
+
+    def _head(self, root: Path) -> str:
+        result = run_git(["rev-parse", "--verify", "--quiet", "HEAD"], root)
+        return result.stdout.strip() if result.returncode == 0 else ""
 
     def _projects(self, packet: Any) -> list[str]:
         projects = [_norm_project(item) for item in (getattr(packet, "projects", []) or [])]
@@ -52,6 +59,7 @@ class RepoVcs:
     def prepare(self, key: str, packet: Any) -> Path:
         projects = self._projects(packet)
         branch = branch_name(key)
+        self.last_base = {project: self._head(self.cr / project) for project in projects}
         if self.cfg.isolation == "copy":
             workdir = Path(self.ws.worktree_base) / key.replace("/", "-")
             if workdir.exists():
@@ -91,7 +99,14 @@ class RepoVcs:
                 raise RelayError(3, f"git status failed in {repo_root}: {detail}")
             for name in base.parse_status_z(result.stdout):
                 changed.append(project + "/" + name)
-        return changed
+            start = (self.base or {}).get(project, "") if isinstance(self.base, dict) else ""
+            if start:
+                diff = run_git(["diff", "--name-only", "-z", "--no-renames", start, "HEAD"], repo_root)
+                if diff.returncode != 0:
+                    detail = (diff.stderr or diff.stdout).strip()
+                    raise RelayError(3, f"git diff failed in {repo_root}: {detail}")
+                changed.extend(project + "/" + name for name in diff.stdout.split("\0") if name)
+        return sorted(dict.fromkeys(changed))
 
     def last_message(self, workdir: Path) -> str | None:
         return None

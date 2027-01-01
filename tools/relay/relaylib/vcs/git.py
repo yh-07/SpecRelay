@@ -23,6 +23,37 @@ class GitVcs:
         self.cfg = cfg
         self.ws = ws
         self.cr = Path(ws.code_root)
+        # Commit the task started from; set by prepare() or by the caller from claim["base"].
+        self.base: str = ""
+        self.last_base: str = ""
+
+    def _rev(self, ref: str, cwd: Path) -> str:
+        result = self._git(["rev-parse", "--verify", "--quiet", ref], cwd)
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    def _task_base(self, workdir: Path) -> str:
+        """Start point of the task: recorded base, else merge-base with the code root HEAD."""
+        if self.base:
+            return self.base
+        if self.cfg.isolation == "inplace":
+            return ""
+        main_tip = self._rev(self._integration_ref(), self.cr)
+        if not main_tip:
+            return ""
+        result = self._git(["merge-base", "HEAD", main_tip], workdir)
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    def _integration_ref(self) -> str:
+        """Branch tasks start from and merge into: workspace.base_branch, else code root HEAD."""
+        return getattr(self.ws, "base_branch", "") or "HEAD"
+
+    def _committed(self, workdir: Path, base_sha: str) -> list[str]:
+        if not base_sha:
+            return []
+        result = self._git(["diff", "--name-only", "-z", "--no-renames", base_sha, "HEAD"], workdir)
+        if result.returncode != 0:
+            raise RelayError(3, f"git diff failed in {workdir}: {(result.stderr or result.stdout).strip()}")
+        return [name.replace("\\", "/") for name in result.stdout.split("\0") if name]
 
     def _git(self, args: list[str], cwd: Path | None = None) -> Any:
         return run_git(args, cwd or self.cr, timeout=120)
@@ -42,6 +73,12 @@ class GitVcs:
         if self.cfg.isolation == "inplace":
             if self._status(self.cr):
                 raise RelayError(1, "inplace isolation requires a clean code root")
+            wanted = getattr(self.ws, "base_branch", "")
+            if wanted:
+                current = self._git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+                if current != wanted:
+                    raise RelayError(2, f"code root must be on workspace.base_branch '{wanted}' (currently '{current}')")
+            self.last_base = self._rev("HEAD", self.cr)
             return self.cr
 
         branch = branch_name(key)
@@ -58,14 +95,25 @@ class GitVcs:
             print(f"reusing existing branch {branch}", file=sys.stderr)
             result = self._git(["worktree", "add", str(workdir), branch])
         else:
-            result = self._git(["worktree", "add", "-b", branch, str(workdir)])
+            start = self._integration_ref()
+            if start != "HEAD" and not self._rev(f"refs/heads/{start}", self.cr):
+                raise RelayError(2, f"workspace.base_branch '{start}' does not exist in {self.cr}")
+            result = self._git(["worktree", "add", "-b", branch, str(workdir), start])
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             raise RelayError(3, f"git worktree add failed: {detail}")
+        self.last_base = self._task_base(workdir)
         return workdir
 
     def changed_files(self, workdir: Path, packet: Any) -> list[str]:
-        return self._status(Path(workdir))
+        """Committed changes since the task base plus uncommitted changes (review B1).
+
+        `git status` alone misses everything the executor already committed, which is
+        the required flow (commit -> submit), and silently bypassed scope checks.
+        """
+        workdir = Path(workdir)
+        names = self._committed(workdir, self._task_base(workdir)) + self._status(workdir)
+        return sorted(dict.fromkeys(names))
 
     def last_message(self, workdir: Path) -> str | None:
         result = self._git(["log", "-1", "--format=%s"], Path(workdir))

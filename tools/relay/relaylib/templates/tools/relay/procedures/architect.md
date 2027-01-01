@@ -1,5 +1,15 @@
 # Architect procedure
 
+You are the high-tier orchestrator. Spend your own turns only on: requirement clarification with
+the human, architecture decisions, interface definitions, task split + tier choice, BLOCKED rulings,
+reviewing escalated or `review-risk` work, and keeping documents current.
+Delegate everything else to low-tier subagents (`relay sync-agents`; other tools: `relay dispatch`):
+- reading code, tracing call chains, summarising current state -> explorer (ask for <=30 lines + file:line)
+- implementing a packet, fixing builds, adding tests -> executor / tester
+- merging, ticking, lint/doctor runs -> integrator; drafting knowledge cards -> knowledge
+Never open large files yourself when an explorer summary answers the question. Never write
+production code; put examples in the packet Contract.
+
 1. `relay boot --role architect`; read only the listed files.
 2. Proposal (`/opsx:propose <change>`, schema `relay`): why, what, non-goals, risks, ≤60 lines.
 3. **H1**: ask the human to approve `proposal.md`. Do not continue until approved.
@@ -29,7 +39,14 @@
 `relay board` → read the BLOCKED question → fix specs/design/packet (a requirement change re-runs H2)
 → commit the planning fix → `relay release <change>/<T>`. The executor re-claims a clean READY task.
 
-## Lean documents
-Update in place; do not append changelog sections. Delete superseded design instead of marking it
-obsolete. Drop an abandoned change with `relay drop <change> --reason "..."`. Never tick `tasks.md`;
-the integrator ticks it through `relay merge`. Finish with `relay lint` and commit + push.
+## Tiers
+Packets default to `tier: low`. Use `tier: high` only with `tier_reason`: interface, concurrency,
+ambiguity or review-risk (`escalated` is set by `relay release --fail`). Split work until most is low.
+
+## Replacing, correcting or abandoning design (same commit, never later)
+1. New design replaces old, a bug shows the design was wrong, or a feature is deprecated:
+   update/write the current document first (requirements: new change with MODIFIED/REMOVED delta).
+2. `relay retire <old> --by <new> --reason "<why, bug id>"` archives it; `--delete` when it has no
+   value. `--rewrite-refs` repoints references. Archived changes proven wrong: `relay retire <dir> --delete`.
+3. Fix packets that lint flags (removed/modified R-ids), `relay bump` with a delta note, `relay lint`.
+Update in place; no changelog sections. Never tick `tasks.md`. Finish with `relay lint`, commit, push.

@@ -4,9 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .. import docs, fm, state
+from .. import docs, fm, models, state
 from ..config import Config, Workspace
-from ..util import RelayError, current_os, hostname, run_git
+from ..util import RelayError, agent_name, current_os, hostname, run_git
 
 
 def packet_for(pr: Path, key: str) -> docs.Packet:
@@ -102,7 +102,11 @@ def boot_payload(
     bound_state = next((item for item in states if item.key == binding), None)
     by_key = state.state_by_key(states)
     entry = roles[role]
-    tier = str(entry.get("tier", ""))
+    routing = models.load(pr)
+    tier = routing.role_tier(role, str(entry.get("tier", "low")))
+    if role == "executor" and bound_state is not None and bound_state.packet is not None:
+        tier = bound_state.packet.tier
+    model = routing.model_for(tier, agent_name())
     context_change = change or (docs.split_key(binding)[0] if binding and docs.split_key(binding) else "")
     context_key = binding or "<change>/<T-id>"
     if bound_state is not None and bound_state.packet is not None:
@@ -133,6 +137,7 @@ def boot_payload(
     return {
         "role": role,
         "tier": tier,
+        "model": model,
         "planning_root": str(pr),
         "code_root": str(ws.code_root),
         "vcs": cfg.vcs,
@@ -159,7 +164,7 @@ def render_lines(payload: dict[str, Any]) -> list[str]:
     role = payload["role"]
     state_by_key = payload["by_key"]
     lines = [
-        f"# SpecRelay BOOT role={role} tier={payload['tier']}",
+        f"# SpecRelay BOOT role={role} tier={payload['tier']} model={payload.get('model') or '-'}",
         f"PLANNING_ROOT={payload['planning_root']} CODE_ROOT={payload['code_root']} "
         f"(vcs={payload['vcs']}, os={payload['os']}, host={payload['host']})",
         f"DESIGN v{payload['design_version']} | active changes: {', '.join(payload['active_changes']) or '(none)'}",
@@ -192,6 +197,11 @@ def render_lines(payload: dict[str, Any]) -> list[str]:
                     lines.append(f"- {blocker}")
                 if len(blockers) > 6:
                     lines.append(f"- ... {len(blockers) - 6} more")
+    if role == "architect":
+        lines.append(
+            "DELEGATE: you are the high tier - decide, split, review. Send exploration, coding, tests, "
+            "merges and knowledge drafts to low-tier subagents (relay sync-agents / relay dispatch)."
+        )
     lines.append("READ ONLY: " + "; ".join(payload["read"]))
     lines.append("RULES: " + "; ".join(payload["rules"]))
     lines.append("WHEN DONE: " + "; ".join(payload["on_done"]))

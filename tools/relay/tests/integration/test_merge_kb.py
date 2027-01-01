@@ -32,7 +32,7 @@ class MergeKbBase(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.home = self.base / "home"
 
-    def make_project(self, *, vcs: str = "git", isolation: str = "worktree") -> Path:
+    def make_project(self, *, vcs: str = "git", isolation: str = "worktree", base_branch: str | None = None) -> Path:
         root = self.base / "p"
         pr = make_planning_root(root, vcs=vcs, isolation=isolation, commit=False)
         if vcs == "git":
@@ -40,9 +40,16 @@ class MergeKbBase(unittest.TestCase):
             raw["workspace"]["vcs"] = vcs
             raw["workspace"]["isolation"] = isolation
             raw["workspace"]["code_root"] = "../code"
+            if base_branch:
+                raw["workspace"]["base_branch"] = base_branch
             write_config(pr, raw)
             write_text(root / "code" / "src" / "keep.c", "keep\n")
             init_repo(root / "code")
+            if base_branch:
+                git(["checkout", "-b", base_branch], root / "code")
+                write_text(root / "code" / "src" / "feature.c", "feature\n")
+                git(["add", "-A"], root / "code")
+                git(["commit", "-m", "feature work"], root / "code")
         write_text(pr / "docs" / "DESIGN.md", design_text())
         write_text(pr / "openspec" / "specs" / "broker" / "spec.md", capability_spec())
         add_change(
@@ -88,6 +95,28 @@ class MergeTests(MergeKbBase):
         board = parse_json(run_relay(["board", "--json"], pr, self.home))
         statuses = {item["key"]: item["status"] for item in board["states"]}
         self.assertEqual(statuses["add-x/T-01"], state.DONE)
+
+    def test_merge_into_base_branch_with_skills_installed(self) -> None:
+        from relaylib import integration
+
+        pr = self.make_project(base_branch="dev")
+        code = pr.parent / "code"
+        integration.install(integration.manifest_path("project", pr),
+                            integration.scope_roots("project", pr, code), ["claude", "codex"])
+        git(["add", "-A"], pr)
+        git(["commit", "-m", "install skills"], pr)
+        workdir = self.prepare_submitted(pr)
+        self.assertTrue((workdir / "src" / "feature.c").is_file())  # started from dev
+        git(["checkout", "main"], code)
+        refused = run_relay(["merge", "add-x/T-01"], pr, self.home)
+        self.assertEqual(refused.returncode, 2, refused.stdout)
+        self.assertIn("'dev'", refused.stderr)
+        git(["checkout", "dev"], code)
+        result = run_relay(["merge", "add-x/T-01"], pr, self.home)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(git(["rev-parse", "--abbrev-ref", "HEAD"], code).stdout.strip(), "dev")
+        self.assertTrue((code / "src" / "t-01.c").is_file())
+        self.assertTrue((code / ".claude" / "skills" / "relay" / "SKILL.md").is_file())
 
     def test_merge_requires_submitted(self) -> None:
         pr = self.make_project()

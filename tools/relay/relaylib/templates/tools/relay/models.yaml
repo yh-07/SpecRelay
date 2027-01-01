@@ -1,0 +1,32 @@
+# SpecRelay model routing (SR-MODEL). Budgets are governed by company policy, not here.
+# This file only decides WHO works: the high tier takes complex decisions,
+# low-tier subagents do most of the work. After editing run: relay sync-agents
+schema_version: 1
+
+tiers:
+  high:
+    claude-code: opus        # Claude Code subagent `model:` value or full model id [TO-VERIFY per install]
+    codex: ""                # fill with the high-tier model id available to you
+  low:
+    claude-code: sonnet
+    codex: ""                # fill with the low-tier model id available to you
+
+roles:                       # default tier per role
+  architect: high            # main session; decides, splits, reviews
+  reviewer: high             # reviews interface/concurrency/escalated tasks; others sampled
+  executor: low
+  explorer: low              # reads code/docs, returns short evidence summaries
+  tester: low
+  integrator: low
+  knowledge: low
+
+escalation:
+  low_fail_limit: 2          # reviewer FAILs (relay release --fail) before a task becomes tier high
+
+high_task_max_ratio: 0.3     # lint L22 warns when more open tasks than this are tier high
+tier_reasons: [interface, concurrency, ambiguity, escalated, review-risk]
+
+dispatch:                    # relay dispatch: one-shot agent process; {model} {prompt} {role} {task}
+  claude-code: [claude, -p, --model, "{model}", "{prompt}"]
+  codex: [codex, exec, -m, "{model}", "{prompt}"]
+dispatch_timeout: 3600

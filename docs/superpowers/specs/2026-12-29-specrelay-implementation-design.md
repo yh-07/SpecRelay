@@ -1,15 +1,15 @@
 ---
 doc: specrelay-implementation-design
-version: 1.2.1
+version: 1.3.0
 date: 2026-12-29
 status: implemented
 implementation_date: 2026-12-29
-source: SpecRelay-Detailed-Design.md (v1.3.0)
+source: SpecRelay-Detailed-Design.md (v1.4.0)
 ---
 
 # SpecRelay 实现规格（实现设计决策 + 里程碑验收）
 
-本文件是 `SpecRelay-Detailed-Design.md`（v1.3，下称“设计”）的实现层规格。
+本文件是 `SpecRelay-Detailed-Design.md`（v1.4，下称“设计”）的实现层规格。
 设计中的 SR-xxx 需求全部有效；本文件只记录实现决策、已解决的歧义和验收方式。
 二者冲突时以设计为准；本文件明确列出的裁决视为对设计的解释。
 
@@ -167,7 +167,8 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 
 ### 4.7 lint（L1–L21）
 
-- T-1 L2：`>100%` ERROR、`>85%` WARN；多个 glob 命中时取最严格（最小）上限。
+- T-1（v1.4）L1 = 文档登记（未登记 WARN），L2 = 生命周期（设计 §15.3）；不再有预算与白名单，
+  `budgets`/`allowed_docs` 出现时 WARN 并忽略。
 - T-2 L5：tasks.md 仅允许空行、`#` 开头标题、任务行；任务行正则严格
   `^- \[( |x)\] (T-\d{2,3}) (.+)$`（不接受大写 `X`）。
 - T-3 L6：tasks 与 packets 的 ID 集合必须相等（双向）。
@@ -341,9 +342,23 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
   `lint` 32.037 s（`boot` 1.166 s、`digest` 0.447 s）；WSL `board` 超过 13 分钟未完成被终止。
   未在本轮修复（评审要求不加新功能），证据与根因见 `docs/verification.md` E-4。
 
-## 11. v1.2.1 评审补遗
+## 11. v1.4 变更（2026-12-29，review patch）
 
-### 11.1 Deviations from design
+| ID | 决策 |
+|---|---|
+| V4-1 | 删除 L1 白名单与 L2 token 预算；`tokens.py` 只保留给模板自检（AGENTS.md ≤1500 tok 测试） |
+| V4-2 | `relaylib/lifecycle.py`：登记分类、引用解析（Markdown 链接按文件相对路径，反引号仅 `docs/`、`openspec/` 开头的 `.md`）、structural（lint 与 scan-docs 共用）、periodic（仅 scan-docs） |
+| V4-3 | `relay retire` 不自动提交；归档文件名 `<date>-<去掉 docs/ 后以 __ 扁平化>`，重名追加 `-2…` |
+| V4-4 | `fm.set_scalars` 原址写 frontmatter 标量，保留其它行（含列表）；用于 retire 与 release --fail |
+| V4-5 | `relaylib/yamlsub.py` 受限 YAML；`models.yaml` 缺失时使用内置角色档位、模型 id 为空 |
+| V4-6 | config.json `roles.<r>.tier` 改为可选，`models.yaml` 优先；模板 roles 不再写 tier |
+| V4-7 | `release --fail`：仅 SUBMITTED（否则需 `--force`）、不要求本人 claim；先释放锁再写 packet |
+| V4-8 | sync-agents 只覆盖带生成标记的文件；dispatch 用 `shutil.which` 解析 argv[0]、不捕获输出（流式） |
+| V4-9 | 验证：Linux / Python 3.12 与 Windows 11 / Python 3.13 全量 178 tests（各 3 skip）通过；真实 Claude Code/Codex CLI 未验证 |
+
+## 12. v1.2.1 评审补遗
+
+### 12.1 Deviations from design
 
 设计 v1.2 的 §6.1 包结构列出 `vcs/repo_multigit.py` 与 `commands/lint_cmd.py`，且没有
 `session.py`、`common.py`。实现采用表中的名称；设计 v1.3 与后续文档更新已把 §6.1 同步为
@@ -356,7 +371,7 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 | `commands/session.py`（新增） | 无 | boot/claim/merge 共用的 packet 定位、人工闸门判断、binding 查找、boot payload 与渲染 | 避免 boot 与 claim/merge 重复实现同一套解析，也避免命令模块间循环导入 |
 | `commands/common.py`（新增） | 无 | `load_project(args)`：解析 project、加载配置、输出未知 key 警告、解析 workspace | 所有命令共用同一初始化路径，避免各命令复制 project/config 解析 |
 
-### 11.2 Design v1.2 → v1.3 变更摘要
+### 12.2 Design v1.2 → v1.3 变更摘要
 
 实际 diff：`SpecRelay-Detailed-Design.md` 由 v1.2.0 到 v1.3.0，21 insertions / 6 deletions，
 触及以下章节：
@@ -370,7 +385,7 @@ submit 顺序：verify（通用 + 本平台）→ scope → 最新提交前缀�
 - §7.13 Lint：L19 增加 human_approvers 作者校验；新增 L21（只有 merge 能勾选 tasks.md）。
 - §11.2 测试：新增 I-12（在任务 worktree 内运行 claim/board）。
 
-### 11.3 I-11 证据范围
+### 12.3 I-11 证据范围
 
 I-11（真实 OpenSpec：schema 识别、packets 目录生成）的本地实机证据仅来自 **Windows 11 +
 OpenSpec 2.5.0**。WSL Ubuntu 继承的 Windows `openspec` shim 没有 Linux `node`，两项 OpenSpec

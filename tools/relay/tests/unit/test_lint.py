@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from relaylib import config, docs
 from relaylib.lint import ERROR, WARN, Finding, Linter
 from support import (
+    delta_spec,
     design_text,
     git,
     packet_text,
@@ -44,16 +45,69 @@ class LintTests(unittest.TestCase):
         self.assertEqual([item for item in findings if item.level == ERROR], [])
         self.assertEqual([item for item in findings if item.level == WARN], [])
 
-    def test_l1_whitelist(self) -> None:
-        write_text(self.pr / "docs" / "EXTRA.md", "# extra\n")
-        self.assertEqual(self.rules("L1", ERROR)[0].path, "docs/EXTRA.md")
-
-    def test_l2_budget(self) -> None:
+    def set_cfg(self, **changes) -> None:
         raw = json.loads((self.pr / "tools/relay/config.json").read_text(encoding="utf-8"))
-        raw["budgets"]["docs/DESIGN.md"] = 10
+        raw.update(changes)
         write_config(self.pr, raw)
+
+    def test_l1_unregistered_is_warning_and_registry_is_project_defined(self) -> None:
+        write_text(self.pr / "docs" / "EXTRA.md", "# extra\n")
+        self.assertEqual(self.rules("L1", ERROR), [])
+        self.assertEqual(self.rules("L1", WARN)[0].path, "docs/EXTRA.md")
+        self.set_cfg(docs={"registry": [{"glob": "docs/EXTRA.md", "class": "reference"}]})
+        self.assertEqual(self.rules("L1"), [])
+
+    def test_no_size_budget(self) -> None:
+        write_text(self.pr / "docs" / "DESIGN.md", design_text() + "\nlong text " * 20000)
+        self.assertEqual([item for item in self.lint() if item.level == ERROR], [])
+
+    def test_l2_marked_retired_doc_must_leave_active_set(self) -> None:
+        self.set_cfg(docs={"registry": [{"glob": "docs/interfaces/*.md", "class": "living"}]})
+        write_text(self.pr / "docs" / "interfaces" / "cam.md", "---\nstatus: superseded\n---\n# cam\n")
         findings = self.rules("L2", ERROR)
-        self.assertTrue(any(item.path == "docs/DESIGN.md" for item in findings))
+        self.assertTrue(any("[marked-retired]" in item.message for item in findings), findings)
+
+    def test_l2_dangling_and_archived_references(self) -> None:
+        design = design_text().replace("## Purpose & scope", "## Purpose & scope\nSee `docs/old.md`.")
+        write_text(self.pr / "docs" / "DESIGN.md", design)
+        self.assertTrue(any("[dangling-ref]" in item.message for item in self.rules("L2", ERROR)))
+        write_text(self.pr / "docs" / "archive" / "2026-01-01-old.md", "# old\n")
+        design = design_text().replace(
+            "## Purpose & scope", "## Purpose & scope\nSee [old](archive/2026-01-01-old.md)."
+        )
+        write_text(self.pr / "docs" / "DESIGN.md", design)
+        findings = self.rules("L2", ERROR)
+        self.assertTrue(any("[archived-ref]" in item.message for item in findings), findings)
+
+    def test_l2_orphan_living_document(self) -> None:
+        self.set_cfg(docs={"registry": [{"glob": "docs/interfaces/*.md", "class": "living"}]})
+        write_text(self.pr / "docs" / "interfaces" / "cam.md", "# cam\n")
+        self.assertTrue(any("[orphan]" in item.message for item in self.rules("L2", WARN)))
+        design = design_text().replace("## Purpose & scope", "## Purpose & scope\nAPI: `docs/interfaces/cam.md`.")
+        write_text(self.pr / "docs" / "DESIGN.md", design)
+        self.assertFalse(any("[orphan]" in item.message for item in self.rules("L2")))
+
+    def test_l2_packet_refs_requirement_removed_by_other_change(self) -> None:
+        write_text(
+            self.pr / "openspec" / "changes" / "rm-x" / "specs" / "broker" / "spec.md",
+            delta_spec(removed=[("R-BRK-002", "The system SHALL add a bundler.", 1)]),
+        )
+        findings = self.rules("L2", ERROR)
+        self.assertTrue(any("[removed-req-ref]" in item.message and "rm-x" in item.message for item in findings))
+
+    def test_l22_tier_rules(self) -> None:
+        text = self.packet.read_text(encoding="utf-8")
+        write_text(self.packet, text.replace("id: T-01\n", "id: T-01\ntier: high\n"))
+        self.assertTrue(any("tier_reason" in item.message for item in self.rules("L22", ERROR)))
+        write_text(self.packet, text.replace("id: T-01\n", "id: T-01\ntier: high\ntier_reason: interface\n"))
+        self.assertEqual(self.rules("L22", ERROR), [])
+        write_text(self.packet, text.replace("id: T-01\n", "id: T-01\ntier: mid\n"))
+        self.assertTrue(self.rules("L22", ERROR))
+        other = self.change / "packets" / "T-02.md"
+        write_text(self.packet, text.replace("id: T-01\n", "id: T-01\ntier: high\ntier_reason: interface\n"))
+        text2 = other.read_text(encoding="utf-8")
+        write_text(other, text2.replace("id: T-02\n", "id: T-02\ntier: high\ntier_reason: concurrency\n"))
+        self.assertTrue(self.rules("L22", WARN))
 
     def test_l4_version_and_deltas(self) -> None:
         write_text(

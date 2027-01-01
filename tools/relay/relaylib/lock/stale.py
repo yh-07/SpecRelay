@@ -36,12 +36,27 @@ def _latest_mtime(claim: Any, ws: Any, packet: Any) -> float:
     if not files or not root.is_dir():
         return 0.0
     latest = 0.0
-    for path in root.rglob("*"):
-        if not path.is_file() or ".git" in path.parts:
+    directories: list[str] = []
+    for pattern in files:
+        prefix = paths.glob_prefix(pattern)
+        directory = prefix.rsplit("/", 1)[0] if "/" in prefix else "."
+        if directory not in directories:
+            directories.append(directory)
+    for directory in directories:
+        start = root if directory == "." else root / directory
+        if not start.is_dir():
             continue
-        rel = path.relative_to(root).as_posix()
-        if any(paths.match(rel, pattern) for pattern in files):
-            latest = max(latest, path.stat().st_mtime)
+        # Walk only below the static prefix of each files_allowed glob, never the whole
+        # (possibly huge, e.g. Android) code root.
+        for path in start.rglob("*"):
+            if not path.is_file() or ".git" in path.parts:
+                continue
+            rel = path.relative_to(root).as_posix()
+            if any(paths.match(rel, pattern) for pattern in files):
+                try:
+                    latest = max(latest, path.stat().st_mtime)
+                except OSError:
+                    continue
     return latest
 
 

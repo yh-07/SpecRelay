@@ -69,6 +69,13 @@ class InitTests(unittest.TestCase):
             timeout=60,
         )
 
+    def test_planning_root_equal_to_git_code_root_uses_worktrees(self) -> None:
+        result = self.run_relay("init", "--project", "demo", "--code-root", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cfg = json.loads((self.root / "tools/relay/config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["workspace"]["vcs"], "git")
+        self.assertEqual(cfg["workspace"]["isolation"], "worktree")
+
     def test_creates_skeleton_with_lint_clean(self) -> None:
         result = self.run_relay("init", "--project", "demo")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -120,10 +127,14 @@ class InitTests(unittest.TestCase):
         data = json.loads(config.read_text(encoding="utf-8"))
         data["project"] = "custom"
         write_text(config, json.dumps(data) + "\n")
+        # SR-INST: init must not register "demo" against another project's planning root.
         second = self.run_relay("init", "--project", "demo")
-        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(second.returncode, 2, second.stdout)
+        self.assertIn("belongs to project 'custom'", second.stderr)
         self.assertEqual(json.loads(config.read_text(encoding="utf-8"))["project"], "custom")
-        self.assertIn("skipped  tools/relay/config.json", second.stdout)
+        third = self.run_relay("init", "--project", "custom")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertIn("skipped  tools/relay/config.json", third.stdout)
 
     def test_requires_project_name(self) -> None:
         result = self.run_relay("init")

@@ -31,6 +31,9 @@ def scope_violations(pr: Path, cfg, ws, key: str, packet=None) -> list[str]:
     use_key = getattr(vcs, "use_key", None)
     if callable(use_key):
         use_key(key)
+    recorded = claim.get("base")
+    if recorded and hasattr(vcs, "base"):
+        vcs.base = recorded
     changed = vcs.changed_files(workdir, packet)
     violations: list[str] = []
     for name in changed:

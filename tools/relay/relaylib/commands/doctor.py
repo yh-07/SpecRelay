@@ -54,6 +54,25 @@ def _openspec(checks: list[dict[str, Any]], project: Project, pinned: str) -> No
     _check(checks, "openspec-schema", "OK" if schema.returncode == 0 else "FAIL", detail or "relay schema not found")
 
 
+def _models(checks: list[dict[str, Any]], project: Project) -> None:
+    from .. import models
+    from ..util import agent_name
+
+    try:
+        routing = models.load(project.planning_root)
+    except RelayError as exc:
+        _check(checks, "models", "FAIL", exc.message)
+        return
+    if not routing.present:
+        _check(checks, "models", "WARN", f"{models.MODELS_REL} missing; built-in role tiers, no model ids")
+        return
+    agent = agent_name()
+    high = routing.model_for("high", agent) or "-"
+    low = routing.model_for("low", agent) or "-"
+    status = "OK" if agent == "unknown" or (high != "-" and low != "-") else "WARN"
+    _check(checks, "models", status, f"agent={agent} high={high} low={low}")
+
+
 def _lock_backend(checks: list[dict[str, Any]], project: Project, cfg: Any, code_root: Path) -> None:
     backend = cfg.lock_backend
     if backend == "planning-git":
@@ -102,6 +121,7 @@ def run(args: argparse.Namespace) -> int:
     _check(checks, "git", "OK" if git_ver >= (2, 25) else "FAIL", f"{git_text} (>=2.25)")
 
     _openspec(checks, project, cfg.openspec_version)
+    _models(checks, project)
 
     if cfg.vcs == "repo-multigit":
         if current_os() == "windows":
@@ -148,6 +168,18 @@ def run(args: argparse.Namespace) -> int:
             "OK" if value == "true" else "N/A",
             value or "unset (enable with: git config core.longpaths true)",
         )
+
+    from .. import integration  # local import keeps doctor importable without skills
+
+    manifest_file = integration.manifest_path("project", project.planning_root)
+    if manifest_file.is_file():
+        cr = ws.code_root if ws.code_root.resolve() != project.planning_root.resolve() else None
+        stale = integration.outdated(manifest_file, integration.scope_roots("project", project.planning_root, cr))
+        tools = ", ".join(integration.load_manifest(manifest_file)["tools"]) or "none"
+        _check(checks, "agent-skills", "WARN" if stale else "OK",
+               f"{tools}; {len(stale)} outdated (run `relay update`)" if stale else tools)
+    else:
+        _check(checks, "agent-skills", "N/A", "not installed (relay init --tools claude,codex)")
 
     encoding = (getattr(sys.stdout, "encoding", "") or "").lower()
     _check(checks, "console-encoding", "OK" if encoding == "utf-8" else "FAIL", encoding or "unknown")

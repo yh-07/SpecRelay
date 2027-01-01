@@ -11,7 +11,8 @@ verify: []
 verify_linux: []
 verify_windows: []
 verify_timeout: 1800
-budget_tokens: 2500
+tier: low            # high only with tier_reason (models.yaml tier_reasons)
+tier_reason: ""
 ---
 # T-01 <title>
 

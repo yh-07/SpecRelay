@@ -36,7 +36,7 @@ rules:
     - 'One line per packet: "- [ ] T-01 <title>"; nothing else besides section headings'
     - Only `relay merge` ticks a task; never tick by hand
   packets:
-    - Self-contained for a low-cost model; <= ~2.5k tokens; <= 5 files in files_allowed
+    - Self-contained for a low-cost model; <= 5 files in files_allowed; tier low unless tier_reason applies
     - Inline needed context; never say "see spec"; acceptance maps to R-ids; verify commands deterministic
     - Paths are relative to the code root; one packet for every task line
 
